@@ -1,0 +1,64 @@
+name: Build CBTSmansa Demo
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+env:
+  APP_NAME: "CBTSmansa Demo"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Lengkapi folder platform Android
+        run: flutter create --platforms=android .
+      - run: flutter pub get
+      - name: Build APK
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
+            --dart-define=APP_NAME="CBTSmansa Demo" \
+            --dart-define=IS_DEMO=true
+      - name: Beri nama berkas akhir
+        run: cp build/app/outputs/flutter-apk/app-release.apk "CBTSmansa Demo.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CBTSmansa Demo (APK)
+          path: "CBTSmansa Demo.apk"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Lengkapi folder platform Windows
+        run: flutter create --platforms=windows .
+      - run: flutter pub get
+      - name: Build Windows
+        run: |
+          flutter build windows --release `
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} `
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} `
+            --dart-define=APP_NAME="CBTSmansa Demo" `
+            --dart-define=IS_DEMO=true
+      - name: Susun folder rilis
+        shell: pwsh
+        run: |
+          $src = "build/windows/x64/runner/Release"
+          $dst = "rilis/CBTSmansa Demo"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item "$src/*" $dst -Recurse -Force
+          Rename-Item "$dst/cbtsmansa_demo.exe" "CBTSmansa Demo.exe" -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CBTSmansa Demo (Windows)
+          path: "rilis/CBTSmansa Demo/**"

@@ -1,0 +1,4 @@
+nomor,tipe,teks,opsi_a,opsi_b,opsi_c,opsi_d,kunci,bobot
+1,pilihan_ganda,Hasil dari 5 + 3 x 2 adalah...,16,11,13,10,B,1
+2,isian_singkat,Tulis hasil dari 7 x 8.,,,,,56,1
+3,esai,Jelaskan proses terjadinya hujan.,,,,,Jawaban sesuai rubrik guru,2
