@@ -19,11 +19,10 @@ jobs:
           {
             echo ''
             echo 'subprojects {'
-            echo '    plugins.withId("com.android.library") {'
-            echo '        extensions.getByType(com.android.build.gradle.BaseExtension::class.java).compileSdkVersion(36)'
-            echo '    }'
-            echo '    plugins.withId("com.android.application") {'
-            echo '        extensions.getByType(com.android.build.gradle.BaseExtension::class.java).compileSdkVersion(36)'
+            echo '    if (project.name != "app") {'
+            echo '        afterEvaluate {'
+            echo '            extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)'
+            echo '        }'
             echo '    }'
             echo '}'
           } >> android/build.gradle.kts
