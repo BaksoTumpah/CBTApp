@@ -14,6 +14,9 @@ jobs:
         with:
           channel: stable
       - run: flutter create --platforms=android .
+      - run: |
+          sed -i 's/flutter.compileSdkVersion/36/' android/app/build.gradle.kts
+          sed -i 's/flutter.targetSdkVersion/34/' android/app/build.gradle.kts
       - run: flutter pub get
       - run: |
           flutter build apk --release \
