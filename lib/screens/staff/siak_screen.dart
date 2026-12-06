@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import '../../config.dart';
+import '../../theme.dart';
 import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
@@ -11,9 +16,29 @@ class SiakScreen extends StatefulWidget {
 }
 
 class _SiakScreenState extends State<SiakScreen> {
-  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
-  String? _err;
+  Map<String, dynamic>? _pengaturan;
+  List<Map<String, dynamic>> _riwayat = [];
+
+  final _urlCtrl = TextEditingController();
+  final _headerNamaCtrl = TextEditingController();
+  final _authNilaiCtrl = TextEditingController();
+  final _authUserCtrl = TextEditingController();
+  final _authPassCtrl = TextEditingController();
+  final _rootPathCtrl = TextEditingController();
+  String _authTipe = 'none';
+
+  final Map<String, TextEditingController> _mapCtrl = {
+    'nisn_nip': TextEditingController(),
+    'nama': TextEditingController(),
+    'peran': TextEditingController(),
+    'kelas': TextEditingController(),
+    'password': TextEditingController(),
+  };
+
+  bool _ujiBerjalan = false;
+  String? _ujiHasil;
+  bool _syncBerjalan = false;
 
   @override
   void initState() {
@@ -21,14 +46,191 @@ class _SiakScreenState extends State<SiakScreen> {
     _muat();
   }
 
-  Future<void> _muat() async {
-    setState(() { _loading = true; _err = null; });
-    try {
-      final r = await Supa.client.from('sinkron_log').select().order('created_at', ascending: false);
-      setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
-    } catch (e) {
-      setState(() { _err = 'Gagal memuat data.'; _loading = false; });
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    _headerNamaCtrl.dispose();
+    _authNilaiCtrl.dispose();
+    _authUserCtrl.dispose();
+    _authPassCtrl.dispose();
+    _rootPathCtrl.dispose();
+    for (final c in _mapCtrl.values) {
+      c.dispose();
     }
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    setState(() => _loading = true);
+    try {
+      final p = await Supa.client.rpc('siak_baca_pengaturan');
+      final riwayat = await Supa.client.from('sinkron_log').select().order('created_at', ascending: false).limit(20);
+      Map<String, dynamic>? cfg;
+      if (p is List && p.isNotEmpty) {
+        cfg = Map<String, dynamic>.from(p.first);
+      } else if (p is Map) {
+        cfg = Map<String, dynamic>.from(p);
+      }
+      setState(() {
+        _pengaturan = cfg;
+        _riwayat = List<Map<String, dynamic>>.from(riwayat);
+        _loading = false;
+        if (cfg != null) {
+          _urlCtrl.text = cfg['pull_url'] ?? '';
+          _authTipe = cfg['pull_auth_tipe'] ?? 'none';
+          _headerNamaCtrl.text = cfg['pull_auth_header_nama'] ?? '';
+          _authNilaiCtrl.text = cfg['pull_auth_nilai'] ?? '';
+          _authUserCtrl.text = cfg['pull_auth_user'] ?? '';
+          _authPassCtrl.text = cfg['pull_auth_pass'] ?? '';
+          _rootPathCtrl.text = cfg['pull_root_path'] ?? '';
+          final mapping = Map<String, dynamic>.from(cfg['pemetaan_kolom'] ?? {});
+          for (final k in _mapCtrl.keys) {
+            _mapCtrl[k]!.text = mapping[k]?.toString() ?? k;
+          }
+        }
+      });
+    } catch (_) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Map<String, String> get _mapping => {for (final e in _mapCtrl.entries) e.key: e.value.text.trim()};
+
+  Map<String, String> _headerUji() {
+    switch (_authTipe) {
+      case 'api_key':
+        return {_headerNamaCtrl.text.trim(): _authNilaiCtrl.text.trim()};
+      case 'bearer':
+        return {'Authorization': 'Bearer ${_authNilaiCtrl.text.trim()}'};
+      case 'basic':
+        final token = base64Encode(utf8.encode('${_authUserCtrl.text}:${_authPassCtrl.text}'));
+        return {'Authorization': 'Basic $token'};
+      default:
+        return {};
+    }
+  }
+
+  List<dynamic> _ambilRoot(dynamic decoded) {
+    if (_rootPathCtrl.text.trim().isEmpty) {
+      return decoded is List ? decoded : [decoded];
+    }
+    dynamic cur = decoded;
+    for (final bagian in _rootPathCtrl.text.trim().split('.')) {
+      if (cur is Map && cur.containsKey(bagian)) {
+        cur = cur[bagian];
+      } else {
+        return [];
+      }
+    }
+    return cur is List ? cur : [cur];
+  }
+
+  List<Map<String, dynamic>> _petakan(List<dynamic> baris) {
+    final mapping = _mapping;
+    return baris.map((e) {
+      final item = Map<String, dynamic>.from(e as Map);
+      final hasil = <String, dynamic>{};
+      mapping.forEach((kolomCbt, kunciSumber) {
+        if (kunciSumber.isNotEmpty) hasil[kolomCbt] = item[kunciSumber];
+      });
+      return hasil;
+    }).toList();
+  }
+
+  Future<void> _ujiKoneksi() async {
+    setState(() { _ujiBerjalan = true; _ujiHasil = null; });
+    try {
+      final resp = await http.get(Uri.parse(_urlCtrl.text.trim()), headers: _headerUji()).timeout(const Duration(seconds: 15));
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(resp.body);
+        final baris = _ambilRoot(decoded);
+        setState(() => _ujiHasil = 'Berhasil. Ditemukan ${baris.length} baris data.');
+      } else {
+        setState(() => _ujiHasil = 'Server membalas kode ${resp.statusCode}.');
+      }
+    } catch (e) {
+      setState(() => _ujiHasil = 'Gagal terhubung: $e');
+    }
+    setState(() => _ujiBerjalan = false);
+  }
+
+  Future<void> _simpanPengaturan() async {
+    await Supa.client.rpc('siak_simpan_pengaturan', params: {
+      'p_metode_aktif': 'pull',
+      'p_pull_url': _urlCtrl.text.trim(),
+      'p_pull_auth_tipe': _authTipe,
+      'p_pull_auth_header_nama': _headerNamaCtrl.text.trim(),
+      'p_pull_auth_nilai': _authNilaiCtrl.text.trim(),
+      'p_pull_auth_user': _authUserCtrl.text.trim(),
+      'p_pull_auth_pass': _authPassCtrl.text.trim(),
+      'p_pull_root_path': _rootPathCtrl.text.trim(),
+      'p_pemetaan_kolom': _mapping,
+    });
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan tersimpan')));
+  }
+
+  Future<void> _sinkronkanSekarang({bool forceReset = false}) async {
+    setState(() => _syncBerjalan = true);
+    try {
+      final resp = await http.get(Uri.parse(_urlCtrl.text.trim()), headers: _headerUji()).timeout(const Duration(seconds: 30));
+      final decoded = jsonDecode(resp.body);
+      final payload = _petakan(_ambilRoot(decoded));
+      final hasil = await Supa.client.rpc('siak_sinkronkan', params: {'p_payload': payload, 'p_force_reset_password': forceReset});
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Masuk: ${hasil['masuk']}, gagal: ${hasil['gagal']}')));
+      }
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sinkronisasi gagal: $e')));
+    }
+    setState(() => _syncBerjalan = false);
+  }
+
+  Future<void> _resetWebhookSecret() async {
+    final secret = await Supa.client.rpc('siak_reset_webhook_secret');
+    _muat();
+    if (mounted) {
+      showDialog(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Webhook Secret Baru'),
+          content: SelectableText(secret as String),
+          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup'))],
+        ),
+      );
+    }
+  }
+
+  Future<void> _importCsv() async {
+    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv'], withData: true);
+    if (hasil == null || hasil.files.single.bytes == null) return;
+    final teks = utf8.decode(hasil.files.single.bytes!);
+    final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+    if (baris.length < 2) return;
+    final header = baris.first.split(',').map((e) => e.trim()).toList();
+    final payload = <Map<String, dynamic>>[];
+    for (final b in baris.skip(1)) {
+      final kolom = b.split(',');
+      final item = <String, dynamic>{};
+      for (var i = 0; i < header.length && i < kolom.length; i++) {
+        item[header[i]] = kolom[i].trim();
+      }
+      payload.add({
+        'nisn_nip': item['nisn'] ?? item['nip'] ?? item['nisn_nip'],
+        'nama': item['nama'],
+        'peran': item.containsKey('nip') ? 'guru' : 'siswa',
+        'kelas': item['kelas'],
+      });
+    }
+    setState(() => _syncBerjalan = true);
+    try {
+      final r = await Supa.client.rpc('siak_sinkronkan', params: {'p_payload': payload, 'p_force_reset_password': false});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Masuk: ${r['masuk']}, gagal: ${r['gagal']}')));
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impor gagal: $e')));
+    }
+    setState(() => _syncBerjalan = false);
   }
 
   @override
@@ -38,30 +240,180 @@ class _SiakScreenState extends State<SiakScreen> {
       title: 'Sinkronisasi SIAK',
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _err != null
-              ? Center(child: Text(_err!))
-              : RefreshIndicator(
-                  onRefresh: _muat,
-                  child: _rows.isEmpty
-                      ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rows.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = _rows[i];
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [for (final c in ['terakhir_teks']) Text('${r[c] ?? "-"}')],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
+          : DefaultTabController(
+              length: 3,
+              child: Column(
+                children: [
+                  const TabBar(
+                    labelColor: AppColors.accent,
+                    unselectedLabelColor: AppColors.sub,
+                    indicatorColor: AppColors.accent,
+                    tabs: [
+                      Tab(text: 'Pull REST API'),
+                      Tab(text: 'Push Webhook'),
+                      Tab(text: 'Impor Excel/CSV'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [_tabPull(), _tabPush(), _tabImpor()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _tabPull() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Dipakai sebelum hari ujian agar tidak membebani server SIAK saat ujian berlangsung.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+        const SizedBox(height: 14),
+        TextField(controller: _urlCtrl, decoration: const InputDecoration(labelText: 'URL Endpoint API SIAK')),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: _authTipe,
+          decoration: const InputDecoration(labelText: 'Metode Autentikasi'),
+          items: const [
+            DropdownMenuItem(value: 'none', child: Text('Tanpa Auth')),
+            DropdownMenuItem(value: 'api_key', child: Text('API Key Custom Header')),
+            DropdownMenuItem(value: 'bearer', child: Text('Bearer Token')),
+            DropdownMenuItem(value: 'basic', child: Text('Basic Auth')),
+          ],
+          onChanged: (v) => setState(() => _authTipe = v ?? 'none'),
+        ),
+        const SizedBox(height: 12),
+        if (_authTipe == 'api_key') ...[
+          TextField(controller: _headerNamaCtrl, decoration: const InputDecoration(labelText: 'Nama Header')),
+          const SizedBox(height: 12),
+          TextField(controller: _authNilaiCtrl, decoration: const InputDecoration(labelText: 'Nilai Header')),
+        ],
+        if (_authTipe == 'bearer') TextField(controller: _authNilaiCtrl, decoration: const InputDecoration(labelText: 'Bearer Token')),
+        if (_authTipe == 'basic') ...[
+          TextField(controller: _authUserCtrl, decoration: const InputDecoration(labelText: 'Username')),
+          const SizedBox(height: 12),
+          TextField(controller: _authPassCtrl, decoration: const InputDecoration(labelText: 'Password'), obscureText: true),
+        ],
+        const SizedBox(height: 12),
+        TextField(controller: _rootPathCtrl, decoration: const InputDecoration(labelText: 'Path Root Data (kosongkan jika respons berupa array langsung)')),
+        const SizedBox(height: 18),
+        Text('Pencocokan Kolom', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        for (final k in _mapCtrl.keys)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: TextField(controller: _mapCtrl[k], decoration: InputDecoration(labelText: 'Key JSON untuk "$k"')),
+          ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: _ujiBerjalan ? null : _ujiKoneksi, child: _ujiBerjalan ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Uji Koneksi'))),
+          const SizedBox(width: 10),
+          Expanded(child: ElevatedButton(onPressed: _syncBerjalan ? null : () => _sinkronkanSekarang(), child: const Text('Sinkronkan Sekarang'))),
+        ]),
+        if (_ujiHasil != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_ujiHasil!)),
+        const SizedBox(height: 10),
+        OutlinedButton(onPressed: _simpanPengaturan, child: const Text('Simpan Pengaturan')),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: () => _konfirmasiResetDefault(),
+          child: const Text('Reset Password ke Default (NISN/NIP)', style: TextStyle(color: AppColors.bad)),
+        ),
+        const SizedBox(height: 20),
+        _riwayatList(),
+      ],
+    );
+  }
+
+  Widget _tabPush() {
+    final url = '${Cfg.supabaseUrl}/rest/v1/rpc/siak_webhook_masuk';
+    final secret = _pengaturan?['webhook_secret'] as String?;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Sistem SIAK mengirim data ke alamat ini setiap ada perubahan, tanpa SSO.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+        const SizedBox(height: 14),
+        Text('Webhook URL', style: Theme.of(context).textTheme.titleSmall),
+        SelectableText(url),
+        const SizedBox(height: 14),
+        Text('Header wajib', style: Theme.of(context).textTheme.titleSmall),
+        const SelectableText('apikey: <anon key proyek Supabase Anda>\ncontent-type: application/json'),
+        const SizedBox(height: 14),
+        Text('Webhook Secret Key', style: Theme.of(context).textTheme.titleSmall),
+        SelectableText(secret ?? '(belum dibuat)'),
+        const SizedBox(height: 10),
+        OutlinedButton(onPressed: _resetWebhookSecret, child: const Text('Generate / Reset Secret')),
+        const SizedBox(height: 18),
+        Text('Contoh Payload JSON', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line)),
+          child: SelectableText(
+            const JsonEncoder.withIndent('  ').convert({
+              'p_secret': secret ?? '(secret)',
+              'p_payload': [
+                {'nisn_nip': '0051234567', 'nama': 'Contoh Siswa', 'peran': 'siswa', 'kelas': 'XII IPA 1'},
+              ],
+            }),
+          ),
+        ),
+        const SizedBox(height: 20),
+        _riwayatList(),
+      ],
+    );
+  }
+
+  Widget _tabImpor() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Unggah file hasil ekspor SIAK (.csv). Kolom yang dikenali: nisn, nip, nama, kelas.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+        const SizedBox(height: 14),
+        ElevatedButton.icon(
+          onPressed: _syncBerjalan ? null : _importCsv,
+          icon: const Icon(Icons.upload_file_outlined),
+          label: Text(_syncBerjalan ? 'Memproses...' : 'Pilih File CSV'),
+        ),
+        const SizedBox(height: 20),
+        _riwayatList(),
+      ],
+    );
+  }
+
+  void _konfirmasiResetDefault() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Reset password ke default?'),
+        content: const Text('Seluruh akun hasil sinkronisasi SIAK akan dikembalikan passwordnya ke NISN/NIP masing-masing. Password yang sudah diubah sendiri oleh pengguna akan ikut direset.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, true), style: ElevatedButton.styleFrom(backgroundColor: AppColors.bad), child: const Text('Reset Sekarang')),
+        ],
+      ),
+    );
+    if (ok == true) _sinkronkanSekarang(forceReset: true);
+  }
+
+  Widget _riwayatList() {
+    if (_riwayat.isEmpty) return const Text('Belum ada riwayat sinkronisasi.', style: TextStyle(color: AppColors.sub));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Riwayat Sinkronisasi', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        for (final r in _riwayat)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: Icon(r['berhasil'] == true ? Icons.check_circle_outline : Icons.error_outline, color: r['berhasil'] == true ? AppColors.good : AppColors.bad),
+              title: Text('${r['ringkasan'] ?? '-'}'),
+              subtitle: Text('${r['jenis']} · ${r['created_at']}'),
+            ),
+          ),
+      ],
     );
   }
 }

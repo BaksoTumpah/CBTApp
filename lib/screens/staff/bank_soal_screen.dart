@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../theme.dart';
 import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
@@ -14,6 +17,7 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String? _err;
+  bool _imporBerjalan = false;
 
   @override
   void initState() {
@@ -24,11 +28,114 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
   Future<void> _muat() async {
     setState(() { _loading = true; _err = null; });
     try {
-      final r = await Supa.client.from('bank_soal').select().order('created_at', ascending: false);
+      final r = await Supa.client.from('bank_soal').select('id, judul, created_at, mata_pelajaran(nama)').order('created_at', ascending: false);
       setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
     } catch (e) {
       setState(() { _err = 'Gagal memuat data.'; _loading = false; });
     }
+  }
+
+  Future<void> _tambahBank() async {
+    final judul = TextEditingController();
+    final mapel = await Supa.client.from('mata_pelajaran').select();
+    final mapelList = List<Map<String, dynamic>>.from(mapel);
+    String? mapelId = mapelList.isNotEmpty ? mapelList.first['id'] as String : null;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Bank Soal Baru'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: judul, decoration: const InputDecoration(labelText: 'Judul')),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: mapelId,
+              decoration: const InputDecoration(labelText: 'Mata Pelajaran'),
+              items: [for (final m in mapelList) DropdownMenuItem(value: m['id'] as String, child: Text(m['nama']))],
+              onChanged: (v) => setS(() => mapelId = v),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || judul.text.trim().isEmpty) return;
+    await Supa.client.from('bank_soal').insert({'judul': judul.text.trim(), 'mapel_id': mapelId, 'dibuat_oleh': widget.profil.id});
+    _muat();
+  }
+
+  Future<void> _imporCsv(String bankId) async {
+    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv'], withData: true);
+    if (hasil == null || hasil.files.single.bytes == null) return;
+    setState(() => _imporBerjalan = true);
+    try {
+      final teks = utf8.decode(hasil.files.single.bytes!);
+      final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+      if (baris.length < 2) return;
+      final header = baris.first.split(',').map((e) => e.trim()).toList();
+      final soalBaru = <Map<String, dynamic>>[];
+      for (final b in baris.skip(1)) {
+        final kolom = b.split(',');
+        final item = <String, String>{};
+        for (var i = 0; i < header.length && i < kolom.length; i++) {
+          item[header[i]] = kolom[i].trim();
+        }
+        final tipe = item['tipe'] ?? 'pilihan_ganda';
+        List<Map<String, String>>? opsi;
+        if (tipe == 'pilihan_ganda') {
+          opsi = [];
+          for (final kode in ['a', 'b', 'c', 'd']) {
+            final teksOpsi = item['opsi_$kode'];
+            if (teksOpsi != null && teksOpsi.isNotEmpty) opsi.add({'kode': kode.toUpperCase(), 'teks': teksOpsi});
+          }
+        }
+        soalBaru.add({
+          'bank_id': bankId,
+          'nomor': int.tryParse(item['nomor'] ?? '') ?? (soalBaru.length + 1),
+          'tipe': tipe,
+          'teks': item['teks'] ?? '',
+          'opsi': opsi,
+          'kunci': item['kunci'],
+          'bobot': double.tryParse(item['bobot'] ?? '1') ?? 1,
+        });
+      }
+      await Supa.client.from('soal').insert(soalBaru);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${soalBaru.length} soal berhasil diimpor')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Impor gagal: $e')));
+    }
+    setState(() => _imporBerjalan = false);
+  }
+
+  Future<void> _lihatStatistik(String bankId, String judul) async {
+    final data = await Supa.client.rpc('statistik_butir_soal', params: {'p_bank_id': bankId});
+    final rows = List<Map<String, dynamic>>.from(data);
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Statistik: $judul'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              if (rows.isEmpty) const Text('Belum ada jawaban siswa untuk soal ini.'),
+              for (final r in rows)
+                ListTile(
+                  dense: true,
+                  title: Text('Soal nomor ${r['nomor']}'),
+                  subtitle: Text('Benar: ${r['jumlah_benar']} · Salah: ${r['jumlah_salah']} · Tingkat kesulitan: ${r['persentase_benar']}%'),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup'))],
+      ),
+    );
   }
 
   @override
@@ -36,6 +143,7 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
     return StaffScaffold(
       profil: widget.profil,
       title: 'Bank Soal',
+      actions: [IconButton(onPressed: _tambahBank, icon: const Icon(Icons.add))],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _err != null
@@ -55,7 +163,23 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
                                 padding: const EdgeInsets.all(14),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [for (final c in ['judul', 'tingkat']) Text('${r[c] ?? "-"}')],
+                                  children: [
+                                    Text('${r['judul']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    Text('${r['mata_pelajaran']?['nama'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+                                    const SizedBox(height: 10),
+                                    Wrap(spacing: 8, children: [
+                                      OutlinedButton.icon(
+                                        onPressed: _imporBerjalan ? null : () => _imporCsv(r['id'] as String),
+                                        icon: const Icon(Icons.upload_file_outlined, size: 18),
+                                        label: const Text('Impor CSV'),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () => _lihatStatistik(r['id'] as String, r['judul'] as String),
+                                        icon: const Icon(Icons.bar_chart_outlined, size: 18),
+                                        label: const Text('Statistik'),
+                                      ),
+                                    ]),
+                                  ],
                                 ),
                               ),
                             );

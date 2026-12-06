@@ -5,9 +5,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Pola skalabilitas 2 & 3: basis data lokal per perangkat.
-/// Soal dan jadwal diunduh sekali lalu dibaca dari sini (tanpa query ke Supabase saat navigasi soal).
-/// Jawaban disimpan instan ke sini, lalu dikirim berkala/batch oleh SyncService.
 class LocalDb {
   static Database? _db;
 
@@ -92,7 +89,6 @@ class LocalDb {
     return r.isEmpty ? null : r.first;
   }
 
-  /// Simpan instan tiap klik jawaban (lokal, tanpa menunggu jaringan).
   static Future<void> simpanJawaban(String sesiId, String soalId, String jawaban, {bool ragu = false}) async {
     final db = await open();
     await db.insert(

@@ -114,7 +114,6 @@ class _RekapTabState extends State<_RekapTab> {
   }
 }
 
-/// Log kejadian: satu baris = satu pelanggaran, dengan filter mata pelajaran, jenis, dan tanggal.
 class _LogTab extends StatefulWidget {
   const _LogTab();
   @override

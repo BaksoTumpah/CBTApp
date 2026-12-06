@@ -28,8 +28,6 @@ class CbtApp extends StatelessWidget {
   }
 }
 
-/// Cek sesi login yang masih aktif di Supabase (token tersimpan lokal oleh supabase_flutter)
-/// sebelum menampilkan layar login.
 class _Gerbang extends StatefulWidget {
   const _Gerbang();
   @override

@@ -3,6 +3,7 @@ import '../config.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
 import '../models.dart';
+import '../widgets/about_dialog.dart';
 import 'siswa_home_screen.dart';
 import 'staff/staff_home.dart';
 
@@ -45,6 +46,11 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        actions: [IconButton(onPressed: () => tampilkanTentangAplikasi(context), icon: const Icon(Icons.info_outline, color: AppColors.sub))],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -105,6 +111,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 8),
                     OutlinedButton(onPressed: _busy ? null : () => _masuk('demo_siswa', 'DemoSiswa!2026'), child: const Text('Masuk sebagai Demo Siswa')),
                   ],
+                  const SizedBox(height: 32),
+                  Text(
+                    'CBT Engine v${Cfg.engineVersion} — Developed by ${Cfg.developerCredit}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.sub, fontSize: 11.5),
+                  ),
                 ],
               ),
             ),

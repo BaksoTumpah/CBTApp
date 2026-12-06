@@ -14,8 +14,8 @@ import '../screens/staff/siak_screen.dart';
 import '../screens/staff/token_screen.dart';
 import '../screens/staff/pengaturan_screen.dart';
 import '../screens/staff/pengguna_screen.dart';
+import 'about_dialog.dart';
 
-/// Kerangka bersama semua layar admin/guru: app bar + drawer navigasi.
 class StaffScaffold extends StatelessWidget {
   final Profil profil;
   final String title;
@@ -33,6 +33,7 @@ class StaffScaffold extends StatelessWidget {
         title: Text(title),
         actions: [
           ...actions,
+          IconButton(onPressed: () => tampilkanTentangAplikasi(context), icon: const Icon(Icons.info_outline)),
           TextButton(
             onPressed: () async {
               await AuthService.logout();
@@ -89,6 +90,15 @@ class StaffDrawer extends StatelessWidget {
             if (admin) item(Icons.vpn_key_outlined, 'Token Ujian', TokenScreen(profil: profil)),
             if (admin) item(Icons.settings_outlined, 'Pengaturan Sekolah', PengaturanScreen(profil: profil)),
             if (superadmin) item(Icons.manage_accounts_outlined, 'Pengguna', PenggunaScreen(profil: profil)),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.info_outline, size: 20),
+              title: const Text('Tentang Aplikasi'),
+              onTap: () {
+                Navigator.pop(context);
+                tampilkanTentangAplikasi(context);
+              },
+            ),
           ],
         ),
       ),

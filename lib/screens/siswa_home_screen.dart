@@ -6,8 +6,6 @@ import '../services/auth_service.dart';
 import 'login_screen.dart';
 import 'waiting_room_screen.dart';
 
-/// Layar awal siswa: daftar ujian yang sedang berlangsung dan bisa diikuti sekarang,
-/// plus riwayat sesi yang sudah dikerjakan.
 class SiswaHomeScreen extends StatefulWidget {
   final Profil profil;
   const SiswaHomeScreen({super.key, required this.profil});
@@ -17,6 +15,7 @@ class SiswaHomeScreen extends StatefulWidget {
 
 class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
   List<Map<String, dynamic>> _aktif = [];
+  List<Map<String, dynamic>> _segera = [];
   List<Map<String, dynamic>> _riwayat = [];
   bool _loading = true;
 
@@ -29,12 +28,20 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
   Future<void> _muat() async {
     setState(() => _loading = true);
     try {
-      final now = DateTime.now().toIso8601String();
+      final sekarang = DateTime.now();
+      final now = sekarang.toIso8601String();
+      final nanti = sekarang.add(const Duration(hours: 2)).toIso8601String();
       final aktif = await Supa.client
           .from('jadwal_ujian')
           .select('id, nama, durasi_menit, mulai, selesai, mata_pelajaran(nama)')
           .lte('mulai', now)
           .gte('selesai', now)
+          .order('mulai');
+      final segera = await Supa.client
+          .from('jadwal_ujian')
+          .select('id, nama, mulai, mata_pelajaran(nama)')
+          .gt('mulai', now)
+          .lte('mulai', nanti)
           .order('mulai');
       final riwayat = await Supa.client
           .from('sesi_ujian')
@@ -44,6 +51,7 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
           .limit(20);
       setState(() {
         _aktif = List<Map<String, dynamic>>.from(aktif);
+        _segera = List<Map<String, dynamic>>.from(segera);
         _riwayat = List<Map<String, dynamic>>.from(riwayat);
         _loading = false;
       });
@@ -78,6 +86,21 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(14),
                 children: [
+                  if (_segera.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: AppColors.accent.withValues(alpha: 0.08), border: Border.all(color: AppColors.accent.withValues(alpha: 0.3))),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Segera Dimulai', style: TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 6),
+                          for (final j in _segera) Text('${j['nama']} — ${j['mulai']}', style: const TextStyle(fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   Text('Ujian Berlangsung', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   if (_aktif.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Belum ada ujian yang bisa diikuti saat ini.', style: TextStyle(color: AppColors.sub))),

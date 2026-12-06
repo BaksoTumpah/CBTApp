@@ -4,7 +4,6 @@ import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
 
-/// Dua kartu terpisah: Longgarkan Semua Ujian Aktif, dan Urutan Soal Ujian (berlaku global).
 class PengaturanScreen extends StatefulWidget {
   final Profil profil;
   const PengaturanScreen({super.key, required this.profil});

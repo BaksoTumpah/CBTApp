@@ -8,8 +8,6 @@ import '../services/supa.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
 
-/// Pola skalabilitas 1: ruang tunggu dengan jitter acak sebelum menembak API.
-/// Hanya tampil saat siswa memulai sesi ujian (bukan saat sekadar login/lihat jadwal).
 class WaitingRoomScreen extends StatefulWidget {
   final Profil profil;
   final String? jadwalId;
@@ -40,8 +38,6 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     super.dispose();
   }
 
-  /// Dipanggil tepat setelah antrean 00:00. Timer durasi ujian baru dimulai setelah ini selesai,
-  /// bukan selama menunggu — supaya siswa dengan antrean lebih panjang tidak dirugikan waktunya.
   Future<void> _unduhSoal() async {
     setState(() => _mengunduh = true);
     try {
@@ -49,9 +45,6 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       final sesiId = r['sesi_id'] as String;
       final jadwal = Map<String, dynamic>.from(r['jadwal']);
       final soalMentah = List<Map<String, dynamic>>.from(r['soal'].map((e) => Map<String, dynamic>.from(e)));
-      // Urutkan sesuai urutan_soal yang ditetapkan RPC untuk sesi ini (acak-per-siswa atau sesuai nomor),
-      // lalu ubah 'opsi' (list JSON) menjadi 'opsi_json' (teks) + beri nomor tampilan berurutan 1..n
-      // sesuai kontrak kolom di LocalDb (soal_cache menyimpan opsi sebagai teks, bukan objek).
       final urutanId = (r['urutan_soal'] as List?)?.map((e) => e.toString()).toList() ?? soalMentah.map((e) => e['id'].toString()).toList();
       final byId = {for (final s in soalMentah) s['id'].toString(): s};
       var i = 0;

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 
-/// Pola skalabilitas 4: status koneksi untuk indikator Online/Offline dan pemicu sinkron otomatis.
 class ConnectivityService {
   final _controller = StreamController<bool>.broadcast();
   Stream<bool> get onChange => _controller.stream;

@@ -7,10 +7,8 @@ import '../../db/local_db.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/supa.dart';
+import '../../services/integrity_service.dart';
 
-/// Ujian native offline-first: navigasi antar soal sepenuhnya lokal (pola 2),
-/// jawaban tersimpan instan + dikirim batch berkala (pola 3),
-/// tetap bisa dikerjakan saat koneksi putus (pola 4).
 class ExamScreen extends StatefulWidget {
   final String sesiId;
   final Profil profil;
@@ -39,6 +37,18 @@ class _ExamScreenState extends State<ExamScreen> {
     _conn.onChange.listen((o) => setState(() => _online = o));
     _sync = SyncService(sesiId: widget.sesiId, connectivity: _conn)..start();
     _muat();
+    _periksaIntegritas();
+  }
+
+  Future<void> _periksaIntegritas() async {
+    final mencurigakan = await IntegrityService.kemungkinanRootAtauVirtual();
+    if (mencurigakan) {
+      Supa.client.rpc('catat_pelanggaran', params: {
+        'p_sesi_id': widget.sesiId,
+        'p_jenis': 'Root/aplikasi virtual',
+        'p_keterangan': 'Terindikasi berdasarkan pemeriksaan sisi klien',
+      });
+    }
   }
 
   Future<void> _muat() async {
@@ -56,7 +66,6 @@ class _ExamScreenState extends State<ExamScreen> {
               'bobot': r['bobot'],
             }))
         .toList();
-    // Timer durasi BARU mulai di sini (setelah unduhan selesai), bukan selama menunggu di antrean.
     _durasiDetik = ((jadwal?['durasi_menit'] as int?) ?? 90) * 60;
     _mulaiLokal = DateTime.now();
     _sisaDetik = _durasiDetik!;
@@ -84,7 +93,6 @@ class _ExamScreenState extends State<ExamScreen> {
     try {
       await Supa.client.rpc('selesaikan_sesi_ujian', params: {'p_sesi_id': widget.sesiId});
     } catch (_) {
-      // tetap tersimpan lokal; RPC dicoba lagi otomatis oleh SyncService berikutnya bila belum berhasil
     }
     if (!mounted) return;
     showDialog(

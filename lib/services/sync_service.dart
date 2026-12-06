@@ -5,8 +5,6 @@ import '../db/local_db.dart';
 import 'supa.dart';
 import 'connectivity_service.dart';
 
-/// Pola skalabilitas 3 & 4: kirim jawaban secara batch terkompresi berkala (dengan offset acak
-/// agar tidak menumpuk di detik yang sama), dan otomatis menyinkronkan ulang saat koneksi kembali.
 class SyncService {
   final String sesiId;
   final ConnectivityService connectivity;
@@ -25,7 +23,6 @@ class SyncService {
     });
   }
 
-  /// Dipanggil juga saat tombol "Selesai Ujian" ditekan, untuk memastikan jawaban terkirim.
   Future<bool> flush() async {
     if (_busy || !connectivity.online) return false;
     _busy = true;

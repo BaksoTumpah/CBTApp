@@ -1,14 +1,5 @@
--- =====================================================================
--- CBTSmansa — Setup Supabase lengkap
--- Jalankan file ini sekali di SQL Editor Supabase (project baru, kosong).
--- Aman dijalankan ulang (pakai IF NOT EXISTS / CREATE OR REPLACE / ON CONFLICT).
--- =====================================================================
 
 create extension if not exists pgcrypto;
-
--- ---------------------------------------------------------------------
--- TABEL
--- ---------------------------------------------------------------------
 
 create table if not exists profil (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -18,6 +9,7 @@ create table if not exists profil (
   kelas_id uuid,
   is_hidden boolean not null default false,
   password_lemah boolean not null default false,
+  password_kustom boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -84,11 +76,22 @@ create table if not exists sesi_ujian (
   selesai timestamptz,
   status text not null default 'berlangsung' check (status in ('berlangsung','selesai','didiskualifikasi')),
   nilai numeric,
-  urutan_soal jsonb, -- urutan soal_id yang dipakai sesi ini (acak per siswa jika pengaturan = acak)
+  urutan_soal jsonb,
   unique (jadwal_id, siswa_id)
 );
 create index if not exists idx_sesi_jadwal on sesi_ujian(jadwal_id);
 create index if not exists idx_sesi_siswa on sesi_ujian(siswa_id);
+
+create table if not exists jadwal_susulan (
+  id uuid primary key default gen_random_uuid(),
+  jadwal_id uuid not null references jadwal_ujian(id) on delete cascade,
+  siswa_id uuid not null references profil(id) on delete cascade,
+  mulai timestamptz not null,
+  selesai timestamptz not null,
+  dibuat_oleh uuid references profil(id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (jadwal_id, siswa_id)
+);
 
 create table if not exists jawaban (
   sesi_id uuid not null references sesi_ujian(id) on delete cascade,
@@ -122,11 +125,29 @@ create table if not exists token_ujian (
 
 create table if not exists sinkron_log (
   id uuid primary key default gen_random_uuid(),
-  jenis text not null, -- 'siak_masuk','siak_keluar', dst
+  jenis text not null,
   ringkasan text,
+  jumlah_masuk int not null default 0,
+  jumlah_gagal int not null default 0,
   berhasil boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+create table if not exists siak_pengaturan (
+  id int primary key default 1,
+  metode_aktif text not null default 'pull' check (metode_aktif in ('pull','push','import')),
+  pull_url text,
+  pull_auth_tipe text not null default 'none' check (pull_auth_tipe in ('none','api_key','bearer','basic')),
+  pull_auth_header_nama text,
+  pull_auth_nilai text,
+  pull_auth_user text,
+  pull_auth_pass text,
+  pull_root_path text,
+  pemetaan_kolom jsonb not null default '{"nisn_nip":"nisn_nip","nama":"nama","peran":"peran","kelas":"kelas","password":"password"}'::jsonb,
+  webhook_secret text,
+  check (id = 1)
+);
+insert into siak_pengaturan (id) values (1) on conflict (id) do nothing;
 
 create table if not exists pengaturan_sekolah (
   id int primary key default 1,
@@ -138,10 +159,6 @@ create table if not exists pengaturan_sekolah (
   check (id = 1)
 );
 insert into pengaturan_sekolah (id) values (1) on conflict (id) do nothing;
-
--- ---------------------------------------------------------------------
--- RPC
--- ---------------------------------------------------------------------
 
 create or replace function peran_saya() returns text
 language sql stable security definer set search_path = public as $$
@@ -164,15 +181,19 @@ begin
   return r;
 end; $$;
 
--- Pola skalabilitas 2+3: siswa unduh soal sekali, kerjakan offline, lalu sinkron berkala.
 create or replace function mulai_sesi_ujian(p_jadwal_id uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare v_sesi sesi_ujian; v_soal jsonb; v_jadwal jadwal_ujian; v_urutan text;
+declare v_sesi sesi_ujian; v_soal jsonb; v_jadwal jadwal_ujian; v_urutan text; v_susulan jadwal_susulan;
 begin
   if peran_saya() <> 'siswa' then raise exception 'Hanya siswa'; end if;
   select * into v_jadwal from jadwal_ujian where id = p_jadwal_id;
   if v_jadwal is null then raise exception 'Jadwal tidak ditemukan'; end if;
-  if now() < v_jadwal.mulai or now() > v_jadwal.selesai then raise exception 'Ujian belum/sudah tidak aktif'; end if;
+  if now() < v_jadwal.mulai or now() > v_jadwal.selesai then
+    select * into v_susulan from jadwal_susulan where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
+    if v_susulan is null or now() < v_susulan.mulai or now() > v_susulan.selesai then
+      raise exception 'Ujian belum/sudah tidak aktif';
+    end if;
+  end if;
 
   select * into v_sesi from sesi_ujian where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
   if v_sesi is null then
@@ -189,7 +210,7 @@ begin
   select jsonb_agg(jsonb_build_object(
     'id', s.id, 'nomor', s.nomor, 'tipe', s.tipe, 'teks', s.teks,
     'gambar_url', s.gambar_url, 'opsi', s.opsi, 'bobot', s.bobot
-  )) into v_soal from soal s where s.bank_id = v_jadwal.bank_id; -- kunci TIDAK diikutkan
+  )) into v_soal from soal s where s.bank_id = v_jadwal.bank_id;
 
   return jsonb_build_object(
     'sesi_id', v_sesi.id,
@@ -203,10 +224,6 @@ begin
   );
 end; $$;
 
--- Pola skalabilitas 3: simpan jawaban dalam batch (bukan satu per satu per ketukan).
--- Catatan jujur: PostgREST/Postgres tidak punya fungsi gunzip bawaan, jadi kompresi payload
--- dilakukan di level transport HTTP (Accept-Encoding/Content-Encoding gzip bawaan HTTP client),
--- bukan dengan membungkus gzip manual dalam teks — payload dikirim sebagai jsonb apa adanya.
 create or replace function simpan_jawaban_batch(p_sesi_id uuid, p_payload jsonb)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_item jsonb;
@@ -258,7 +275,6 @@ language sql stable security definer set search_path = public as $$
   order by count(pl.id) desc;
 $$;
 
--- Log kejadian per pelanggaran, dengan filter mapel/jenis/tanggal (permintaan user).
 create or replace function log_pelanggaran(p_mapel_id uuid default null, p_jenis text default null, p_dari date default null, p_sampai date default null)
 returns table (
   id uuid, waktu timestamptz, waktu_teks text, jenis text, keterangan text,
@@ -281,11 +297,54 @@ language sql stable security definer set search_path = public as $$
   limit 500;
 $$;
 
--- ---------------------------------------------------------------------
--- Manajemen pengguna khusus superadmin. Akun `administrator` (is_hidden)
--- TIDAK PERNAH dikembalikan, tidak bisa diubah/dihapus lewat jalur ini —
--- ini untuk pemulihan sistem dan sengaja dilindungi dari superadmin.
--- ---------------------------------------------------------------------
+create or replace function buat_ujian_susulan(p_jadwal_id uuid, p_siswa_id uuid, p_mulai timestamptz, p_selesai timestamptz)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  insert into jadwal_susulan (jadwal_id, siswa_id, mulai, selesai, dibuat_oleh)
+  values (p_jadwal_id, p_siswa_id, p_mulai, p_selesai, auth.uid())
+  on conflict (jadwal_id, siswa_id) do update set mulai = excluded.mulai, selesai = excluded.selesai;
+  delete from sesi_ujian where jadwal_id = p_jadwal_id and siswa_id = p_siswa_id and status = 'didiskualifikasi';
+end; $$;
+
+create or replace function daftar_siswa_kelas(p_kelas_id uuid default null)
+returns table (id uuid, nama text, nisn_nip text)
+language sql stable security definer set search_path = public as $$
+  select id, nama, nisn_nip from profil
+  where peran = 'siswa' and not is_hidden and peran_saya() in ('guru','admin','superadmin')
+    and (p_kelas_id is null or kelas_id = p_kelas_id)
+  order by nama;
+$$;
+
+create or replace function rekap_nilai_jadwal(p_jadwal_id uuid)
+returns table (nama text, nisn_nip text, kelas text, status text, nilai numeric, selesai timestamptz)
+language sql stable security definer set search_path = public as $$
+  select p.nama, p.nisn_nip, k.nama, s.status, s.nilai, s.selesai
+  from sesi_ujian s
+  join profil p on p.id = s.siswa_id
+  left join kelas k on k.id = p.kelas_id
+  where s.jadwal_id = p_jadwal_id and peran_saya() in ('guru','admin','superadmin')
+  order by p.nama;
+$$;
+
+create or replace function statistik_butir_soal(p_bank_id uuid)
+returns table (soal_id uuid, nomor int, jumlah_benar bigint, jumlah_salah bigint, persentase_benar numeric)
+language sql stable security definer set search_path = public as $$
+  select
+    s.id, s.nomor,
+    count(*) filter (where s.tipe in ('pilihan_ganda','isian_singkat') and lower(trim(j.jawaban)) = lower(trim(s.kunci))),
+    count(*) filter (where s.tipe in ('pilihan_ganda','isian_singkat') and lower(trim(j.jawaban)) <> lower(trim(s.kunci))),
+    round(
+      100.0 * count(*) filter (where s.tipe in ('pilihan_ganda','isian_singkat') and lower(trim(j.jawaban)) = lower(trim(s.kunci)))
+      / nullif(count(*) filter (where s.tipe in ('pilihan_ganda','isian_singkat') and j.jawaban is not null), 0),
+      1
+    )
+  from soal s
+  left join jawaban j on j.soal_id = s.id
+  where s.bank_id = p_bank_id and peran_saya() in ('guru','admin','superadmin')
+  group by s.id, s.nomor
+  order by s.nomor;
+$$;
 
 create or replace function daftar_pengguna(p_q text default '')
 returns table (id uuid, nisn_nip text, nama text, peran text, kelas text)
@@ -330,12 +389,126 @@ begin
   if exists (select 1 from profil where id = p_user_id and is_hidden) then
     raise exception 'Akun ini dilindungi dan tidak dapat dihapus';
   end if;
-  delete from auth.users where id = p_user_id; -- cascade ke profil
+  delete from auth.users where id = p_user_id;
 end; $$;
 
--- ---------------------------------------------------------------------
--- RLS
--- ---------------------------------------------------------------------
+create or replace function ganti_password_sendiri(p_password_baru text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Belum masuk'; end if;
+  update auth.users set encrypted_password = crypt(p_password_baru, gen_salt('bf')), updated_at = now() where id = auth.uid();
+  update profil set password_kustom = true, password_lemah = false where id = auth.uid();
+end; $$;
+
+create or replace function siak_simpan_pengaturan(
+  p_metode_aktif text, p_pull_url text, p_pull_auth_tipe text, p_pull_auth_header_nama text,
+  p_pull_auth_nilai text, p_pull_auth_user text, p_pull_auth_pass text, p_pull_root_path text,
+  p_pemetaan_kolom jsonb
+) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  update siak_pengaturan set
+    metode_aktif = p_metode_aktif, pull_url = p_pull_url, pull_auth_tipe = p_pull_auth_tipe,
+    pull_auth_header_nama = p_pull_auth_header_nama, pull_auth_nilai = p_pull_auth_nilai,
+    pull_auth_user = p_pull_auth_user, pull_auth_pass = p_pull_auth_pass,
+    pull_root_path = p_pull_root_path, pemetaan_kolom = p_pemetaan_kolom
+  where id = 1;
+end; $$;
+
+create or replace function siak_baca_pengaturan()
+returns siak_pengaturan language sql stable security definer set search_path = public as $$
+  select * from siak_pengaturan where id = 1 and peran_saya() in ('admin','superadmin');
+$$;
+
+create or replace function siak_reset_webhook_secret()
+returns text language plpgsql security definer set search_path = public as $$
+declare v_secret text;
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  v_secret := encode(gen_random_bytes(24), 'hex');
+  update siak_pengaturan set webhook_secret = v_secret where id = 1;
+  return v_secret;
+end; $$;
+
+create or replace function siak_proses_batch(p_payload jsonb, p_force_reset_password boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_item jsonb;
+  v_nisn text;
+  v_nama text;
+  v_peran text;
+  v_kelas_nama text;
+  v_kelas_id uuid;
+  v_existing profil;
+  v_new_id uuid;
+  v_masuk int := 0;
+  v_gagal int := 0;
+begin
+  for v_item in select * from jsonb_array_elements(p_payload) loop
+    begin
+      v_nisn := v_item->>'nisn_nip';
+      v_nama := v_item->>'nama';
+      v_peran := coalesce(v_item->>'peran', 'siswa');
+      v_kelas_nama := v_item->>'kelas';
+      if v_nisn is null or v_nama is null then
+        v_gagal := v_gagal + 1;
+        continue;
+      end if;
+      v_kelas_id := null;
+      if v_kelas_nama is not null then
+        select id into v_kelas_id from kelas where nama = v_kelas_nama;
+        if v_kelas_id is null then
+          insert into kelas (nama) values (v_kelas_nama) returning id into v_kelas_id;
+        end if;
+      end if;
+      select * into v_existing from profil where nisn_nip = v_nisn;
+      if v_existing.id is null then
+        v_new_id := gen_random_uuid();
+        insert into auth.users (
+          id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+          created_at, updated_at, raw_app_meta_data, raw_user_meta_data
+        ) values (
+          v_new_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+          v_nisn || '@cbtsmansa.local', crypt(coalesce(v_item->>'password', v_nisn), gen_salt('bf')),
+          now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'
+        );
+        insert into profil (id, nisn_nip, nama, peran, kelas_id) values (v_new_id, v_nisn, v_nama, v_peran, v_kelas_id);
+      else
+        update profil set nama = v_nama, kelas_id = coalesce(v_kelas_id, kelas_id) where id = v_existing.id;
+        if p_force_reset_password then
+          update auth.users set encrypted_password = crypt(v_nisn, gen_salt('bf')), updated_at = now() where id = v_existing.id;
+          update profil set password_kustom = false where id = v_existing.id;
+        end if;
+      end if;
+      v_masuk := v_masuk + 1;
+    exception when others then
+      v_gagal := v_gagal + 1;
+    end;
+  end loop;
+  insert into sinkron_log (jenis, ringkasan, jumlah_masuk, jumlah_gagal, berhasil)
+  values ('siak_masuk', v_masuk || ' berhasil, ' || v_gagal || ' gagal', v_masuk, v_gagal, v_gagal = 0);
+  return jsonb_build_object('masuk', v_masuk, 'gagal', v_gagal);
+end; $$;
+
+create or replace function siak_sinkronkan(p_payload jsonb, p_force_reset_password boolean default false)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  return siak_proses_batch(p_payload, p_force_reset_password);
+end; $$;
+
+create or replace function siak_webhook_masuk(p_secret text, p_payload jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_secret_tersimpan text;
+begin
+  select webhook_secret into v_secret_tersimpan from siak_pengaturan where id = 1;
+  if v_secret_tersimpan is null or v_secret_tersimpan <> p_secret then
+    raise exception 'Secret tidak valid';
+  end if;
+  return siak_proses_batch(p_payload, false);
+end; $$;
+
+grant execute on function siak_webhook_masuk(text, jsonb) to anon;
 
 alter table profil enable row level security;
 alter table kelas enable row level security;
@@ -348,6 +521,8 @@ alter table jawaban enable row level security;
 alter table pelanggaran enable row level security;
 alter table token_ujian enable row level security;
 alter table sinkron_log enable row level security;
+alter table siak_pengaturan enable row level security;
+alter table jadwal_susulan enable row level security;
 alter table pengaturan_sekolah enable row level security;
 
 drop policy if exists profil_select on profil;
@@ -366,8 +541,6 @@ drop policy if exists mapel_write on mata_pelajaran; create policy mapel_write o
 drop policy if exists bank_select on bank_soal; create policy bank_select on bank_soal for select using (peran_saya() in ('guru','admin','superadmin'));
 drop policy if exists bank_write on bank_soal; create policy bank_write on bank_soal for all using (peran_saya() in ('guru','admin','superadmin'));
 
--- Siswa TIDAK PERNAH boleh membaca tabel soal langsung (kolom kunci ada di sini) — soal hanya
--- sampai ke siswa lewat RPC mulai_sesi_ujian, yang sengaja tidak mengikutkan kolom kunci.
 drop policy if exists soal_select_staff on soal; create policy soal_select_staff on soal for select using (peran_saya() in ('guru','admin','superadmin'));
 drop policy if exists soal_write on soal; create policy soal_write on soal for all using (peran_saya() in ('guru','admin','superadmin'));
 
@@ -392,21 +565,25 @@ drop policy if exists token_write on token_ujian; create policy token_write on t
 
 drop policy if exists sinkron_select on sinkron_log; create policy sinkron_select on sinkron_log for select using (peran_saya() in ('admin','superadmin'));
 
+drop policy if exists siak_select on siak_pengaturan; create policy siak_select on siak_pengaturan for select using (peran_saya() in ('admin','superadmin'));
+drop policy if exists siak_write on siak_pengaturan; create policy siak_write on siak_pengaturan for update using (peran_saya() in ('admin','superadmin'));
+
+drop policy if exists susulan_select on jadwal_susulan; create policy susulan_select on jadwal_susulan for select using (
+  siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')
+);
+
 drop policy if exists pengaturan_select on pengaturan_sekolah; create policy pengaturan_select on pengaturan_sekolah for select using (true);
 drop policy if exists pengaturan_write on pengaturan_sekolah; create policy pengaturan_write on pengaturan_sekolah for all using (peran_saya() in ('admin','superadmin'));
 
--- ---------------------------------------------------------------------
--- DATA AWAL (akun contoh FIKTIF — bukan data NISN/NIP asli sekolah manapun)
--- ---------------------------------------------------------------------
-
 do $$
-declare v_super uuid := gen_random_uuid();
-declare v_admin_pemulihan uuid := gen_random_uuid();
-declare v_guru uuid := gen_random_uuid();
-declare v_siswa uuid := gen_random_uuid();
-declare v_kelas uuid;
-declare v_mapel uuid;
-declare v_bank uuid;
+declare
+  v_super uuid := gen_random_uuid();
+  v_admin_pemulihan uuid := gen_random_uuid();
+  v_guru uuid := gen_random_uuid();
+  v_siswa uuid := gen_random_uuid();
+  v_kelas uuid;
+  v_mapel uuid;
+  v_bank uuid;
 begin
   if not exists (select 1 from profil where nisn_nip = 'superadmin') then
     insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values
@@ -439,16 +616,13 @@ begin
   end if;
 end $$;
 
--- =====================================================================
--- AKUN DEMO (BLOK_DEMO_MULAI) — hanya untuk build "CBTSmansa Demo" presentasi sekolah.
--- build_paket_jualan.sh menghapus seluruh blok ini dari paket jualan source code,
--- karena pembeli tidak memerlukan akun uji coba publik ini di sistem mereka.
--- =====================================================================
+select 'BLOK_DEMO_MULAI';
 do $$
-declare v_ds uuid := gen_random_uuid();
-declare v_dg uuid := gen_random_uuid();
-declare v_dw uuid := gen_random_uuid();
-declare v_dkelas uuid;
+declare
+  v_ds uuid := gen_random_uuid();
+  v_dg uuid := gen_random_uuid();
+  v_dw uuid := gen_random_uuid();
+  v_dkelas uuid;
 begin
   if not exists (select 1 from profil where nisn_nip = 'demo_superadmin') then
     select id into v_dkelas from kelas limit 1;
@@ -463,8 +637,5 @@ begin
     (v_dw, 'demo_siswa', 'Demo Siswa', 'siswa', v_dkelas);
   end if;
 end $$;
--- (BLOK_DEMO_SELESAI)
+select 'BLOK_DEMO_SELESAI';
 
--- Selesai. Simpan kredensial berikut, lalu segera ganti password superadmin setelah login pertama:
---   superadmin / superadmin123
--- Akun `administrator` sengaja TIDAK dicantumkan di dokumentasi pengguna — untuk pemulihan sistem saja.

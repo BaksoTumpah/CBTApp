@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-/// Desain bersih, kontras tinggi, satu warna aksen — bukan gradien ungu/biru generik.
-/// Tipografi tegas (system font), bayangan tipis, tata letak fokus untuk layar ujian.
 class AppColors {
   static const bg = Color(0xFFF4F6F9);
   static const surface = Color(0xFFFFFFFF);

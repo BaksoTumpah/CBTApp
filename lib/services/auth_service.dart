@@ -11,9 +11,6 @@ class AuthResult {
   AuthResult.gagal(this.pesan) : ok = false, profil = null;
 }
 
-/// Login memakai NISN/NIP + password. Supabase Auth mensyaratkan email, jadi dipetakan
-/// ke email sintetis "{nisn_nip}@cbtsmansa.local" (dibuat saat akun dibuat lewat setup_supabase.sql
-/// atau menu Pengguna oleh superadmin). Peran & profil dibaca dari tabel `profil` (dibatasi RLS).
 class AuthService {
   static Future<AuthResult> login(String nisnNip, String password) async {
     try {

@@ -4,9 +4,6 @@ import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
 
-/// Hanya untuk superadmin. Akun `administrator` (is_hidden) tidak pernah dikembalikan oleh
-/// RPC `daftar_pengguna` (difilter server-side), dan RPC ubah/hapus/reset-password menolaknya
-/// di sisi server juga — jadi walau UI ini dilewati, server tetap melindunginya.
 class PenggunaScreen extends StatefulWidget {
   final Profil profil;
   const PenggunaScreen({super.key, required this.profil});
