@@ -16,7 +16,14 @@ jobs:
       - run: flutter create --platforms=android .
       - run: |
           sed -i 's/flutter.compileSdkVersion/36/' android/app/build.gradle.kts
-          sed -i 's/flutter.targetSdkVersion/34/' android/app/build.gradle.kts
+          cat >> android/build.gradle.kts <<'EOF'
+
+subprojects {
+    afterEvaluate {
+        extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)
+    }
+}
+EOF
       - run: flutter pub get
       - run: |
           flutter build apk --release \
