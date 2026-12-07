@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
+import '../services/keamanan_service.dart';
 import '../models.dart';
 import '../widgets/about_dialog.dart';
 import 'siswa_home_screen.dart';
 import 'staff/staff_home.dart';
+import 'keamanan/perbaikan_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -32,12 +34,16 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _err = r.pesan);
       return;
     }
-    _rute(r.profil!);
+    await _rute(r.profil!);
   }
 
-  void _rute(Profil p) {
+  Future<void> _rute(Profil p) async {
     if (p.isSiswa) {
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => SiswaHomeScreen(profil: p)));
+      await KeamananService.aktifkanModeUjian();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => PerbaikanKeamananScreen(tujuan: () => SiswaHomeScreen(profil: p)),
+      ));
     } else {
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => StaffHome(profil: p)));
     }

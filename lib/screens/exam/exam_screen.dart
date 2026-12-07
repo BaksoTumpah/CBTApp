@@ -7,7 +7,8 @@ import '../../db/local_db.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/supa.dart';
-import '../../services/integrity_service.dart';
+import '../../services/keamanan_service.dart';
+import '../../widgets/keyboard_khusus.dart';
 
 class ExamScreen extends StatefulWidget {
   final String sesiId;
@@ -29,6 +30,8 @@ class _ExamScreenState extends State<ExamScreen> {
   int? _durasiDetik;
   Timer? _ticker;
   int _sisaDetik = 0;
+  StreamSubscription<bool>? _fokusSub;
+  int _jumlahKehilanganFokus = 0;
 
   @override
   void initState() {
@@ -38,16 +41,38 @@ class _ExamScreenState extends State<ExamScreen> {
     _sync = SyncService(sesiId: widget.sesiId, connectivity: _conn)..start();
     _muat();
     _periksaIntegritas();
+    _fokusSub = KeamananService.perubahanFokus.listen(_saatFokusBerubah);
+  }
+
+  void _saatFokusBerubah(bool adaFokus) {
+    if (adaFokus) return;
+    _jumlahKehilanganFokus++;
+    _catat('Layar kehilangan fokus', 'Kemungkinan ada tampilan lain (overlay/aplikasi lain) yang muncul di atas layar ujian. Kejadian ke-$_jumlahKehilanganFokus.');
+  }
+
+  Future<void> _catat(String jenis, String keterangan) async {
+    try {
+      await Supa.client.rpc('catat_pelanggaran', params: {
+        'p_sesi_id': widget.sesiId,
+        'p_jenis': jenis,
+        'p_keterangan': keterangan,
+      });
+    } catch (_) {}
   }
 
   Future<void> _periksaIntegritas() async {
-    final mencurigakan = await IntegrityService.kemungkinanRootAtauVirtual();
-    if (mencurigakan) {
-      Supa.client.rpc('catat_pelanggaran', params: {
-        'p_sesi_id': widget.sesiId,
-        'p_jenis': 'Root/aplikasi virtual',
-        'p_keterangan': 'Terindikasi berdasarkan pemeriksaan sisi klien',
-      });
+    final hasil = await KeamananService.periksaKeamanan();
+    if (hasil.root) await _catat('Perangkat root', 'Terindikasi berdasarkan pemeriksaan sisi klien');
+    if (hasil.customRom) await _catat('Custom ROM/emulator', 'Terindikasi berdasarkan pemeriksaan sisi klien');
+    if (hasil.virtualSpace) await _catat('Aplikasi penggandaan/virtual space', 'Terindikasi berdasarkan pemeriksaan sisi klien');
+    for (final p in hasil.aplikasiMod) {
+      await _catat('Aplikasi mod/root manager', 'Paket terpasang: $p');
+    }
+    for (final p in hasil.aplikasiOverlay) {
+      await _catat('Aplikasi dengan izin overlay', 'Paket terpasang: $p');
+    }
+    for (final p in hasil.layananAksesibilitas) {
+      await _catat('Layanan aksesibilitas pihak ketiga', 'Paket terpasang: $p');
     }
   }
 
@@ -115,6 +140,7 @@ class _ExamScreenState extends State<ExamScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _fokusSub?.cancel();
     _sync.dispose();
     _conn.dispose();
     super.dispose();
@@ -166,11 +192,11 @@ class _ExamScreenState extends State<ExamScreen> {
                     if (s.tipe == 'pilihan_ganda')
                       ...s.opsi.map((o) => _opsi(o['kode']!, o['teks']!, cur == o['kode'], () => _jawab(s.id, o['kode']!)))
                     else
-                      TextField(
-                        controller: TextEditingController(text: cur),
-                        maxLines: s.tipe == 'esai' ? 8 : 1,
-                        decoration: const InputDecoration(labelText: 'Jawaban Anda'),
-                        onChanged: (v) => _jawab(s.id, v),
+                      KolomInputAman(
+                        key: ValueKey(s.id),
+                        nilaiAwal: cur,
+                        maxBaris: s.tipe == 'esai' ? 8 : 1,
+                        onBerubah: (v) => _jawab(s.id, v),
                       ),
                   ],
                 ),

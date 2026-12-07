@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../models.dart';
 import 'supa.dart';
+import 'keamanan_service.dart';
 
 class AuthResult {
   final bool ok;
@@ -31,5 +32,8 @@ class AuthService {
     }
   }
 
-  static Future<void> logout() => Supa.client.auth.signOut();
+  static Future<void> logout() async {
+    await KeamananService.nonaktifkanModeUjian();
+    await Supa.client.auth.signOut();
+  }
 }

@@ -7,6 +7,8 @@ import 'models.dart';
 import 'screens/login_screen.dart';
 import 'screens/siswa_home_screen.dart';
 import 'screens/staff/staff_home.dart';
+import 'screens/keamanan/perbaikan_screen.dart';
+import 'services/keamanan_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,6 +56,9 @@ class _GerbangState extends State<_Gerbang> {
     } catch (_) {
       _profil = null;
     }
+    if (_profil != null && _profil!.isSiswa) {
+      await KeamananService.aktifkanModeUjian();
+    }
     if (mounted) setState(() => _cek = false);
   }
 
@@ -64,7 +69,9 @@ class _GerbangState extends State<_Gerbang> {
     }
     final p = _profil;
     if (p == null) return const LoginScreen();
-    if (p.isSiswa) return SiswaHomeScreen(profil: p);
+    if (p.isSiswa) {
+      return PerbaikanKeamananScreen(tujuan: () => SiswaHomeScreen(profil: p));
+    }
     return StaffHome(profil: p);
   }
 }
