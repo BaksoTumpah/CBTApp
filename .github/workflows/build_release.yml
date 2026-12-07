@@ -28,6 +28,8 @@ jobs:
           } >> android/build.gradle.kts
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || \
             sed -i '0,/<application/s//<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/defaultConfig {/s//defaultConfig {\n        ndk {\n            abiFilters += listOf("armeabi-v7a", "arm64-v8a")\n        }/' android/app/build.gradle.kts
+          sed -i '0,/signingConfig = signingConfigs.getByName("debug")/s//signingConfig = signingConfigs.getByName("debug")\n            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))/' android/app/build.gradle.kts
       - run: flutter pub get
       - run: |
           flutter build apk --release \
