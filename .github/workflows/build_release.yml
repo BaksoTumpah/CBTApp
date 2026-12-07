@@ -33,6 +33,7 @@ jobs:
       - run: flutter pub get
       - run: |
           flutter build apk --release \
+            --obfuscate --split-debug-info=build/debug-info \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }} \
             --dart-define=APP_NAME="CBTSmansa Demo"
