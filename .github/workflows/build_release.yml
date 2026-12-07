@@ -26,6 +26,8 @@ jobs:
             echo '    }'
             echo '}'
           } >> android/build.gradle.kts
+          grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || \
+            sed -i '0,/<application/s//<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: |
           flutter build apk --release \
