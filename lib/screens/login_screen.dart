@@ -99,18 +99,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
                         : const Text('Masuk'),
                   ),
-                  if (Cfg.isDemo) ...[
-                    const SizedBox(height: 28),
-                    const Divider(),
-                    const SizedBox(height: 8),
-                    Text('Akun Uji Coba Cepat', style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-                    const SizedBox(height: 10),
-                    OutlinedButton(onPressed: _busy ? null : () => _masuk('demo_superadmin', 'DemoSuperadmin!2026'), child: const Text('Masuk sebagai Demo Super Admin')),
-                    const SizedBox(height: 8),
-                    OutlinedButton(onPressed: _busy ? null : () => _masuk('demo_guru', 'DemoGuru!2026'), child: const Text('Masuk sebagai Demo Guru')),
-                    const SizedBox(height: 8),
-                    OutlinedButton(onPressed: _busy ? null : () => _masuk('demo_siswa', 'DemoSiswa!2026'), child: const Text('Masuk sebagai Demo Siswa')),
-                  ],
                   const SizedBox(height: 32),
                   Text(
                     'CBT Engine v${Cfg.engineVersion} — Developed by ${Cfg.developerCredit}',

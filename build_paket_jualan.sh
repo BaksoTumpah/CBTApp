@@ -20,7 +20,7 @@ cp analysis_options.yaml "$OUT/$D1/"
 cp .gitignore "$OUT/$D1/"
 cp -r .github "$OUT/$D1/.github"
 
-echo "==> Mengganti nama aplikasi ke 'CBT Sekolah' dan menonaktifkan mode demo..."
+echo "==> Mengganti nama aplikasi ke 'CBT Sekolah'..."
 sed -i "s/defaultValue: 'CBTSmansa Demo'/defaultValue: 'CBT Sekolah'/" "$OUT/$D1/lib/config.dart"
 sed -i "s/MASUKKAN_SUPABASE_URL_ANDA/MASUKKAN_SUPABASE_URL_ANDA_DI_SINI/" "$OUT/$D1/lib/config.dart"
 sed -i "s/MASUKKAN_SUPABASE_ANON_KEY_ANDA/MASUKKAN_SUPABASE_ANON_KEY_ANDA_DI_SINI/" "$OUT/$D1/lib/config.dart"
@@ -29,15 +29,6 @@ echo "==> Menyesuaikan workflow build ke nama paket jualan..."
 WF="$OUT/$D1/.github/workflows/build_release.yml"
 sed -i 's/CBTSmansa Demo/CBT-Sekolah/g' "$WF"
 sed -i 's/Build CBT-Sekolah/Build CBT Sekolah/' "$WF"
-
-echo "==> Menghapus bagian quick-login demo dari layar login..."
-python3 - "$OUT/$D1/lib/screens/login_screen.dart" <<'PY'
-import re, sys
-p = sys.argv[1]
-s = open(p, encoding='utf-8').read()
-s = re.sub(r'\n\s*if \(Cfg\.isDemo\).*?\n(?=\s*\]\s*\)|\s*\);)', '\n', s, flags=re.S)
-open(p, 'w', encoding='utf-8').write(s)
-PY
 
 echo "==> Menyalin skrip Supabase, dokumentasi, template CSV..."
 cp supabase/setup_supabase.sql "$OUT/$D2/"

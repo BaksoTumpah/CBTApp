@@ -13,8 +13,6 @@ class Cfg {
 
   static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'CBTSmansa Demo');
 
-  static const isDemo = bool.fromEnvironment('IS_DEMO', defaultValue: false);
-
   static const authEmailDomain = 'cbtsmansa.local';
 
   static const waitingRoomMinSec = 1;
