@@ -1,5 +1,5 @@
 
-create extension if not exists pgcrypto;
+create extension if not exists pgcrypto with schema extensions;
 
 create table if not exists profil (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -161,28 +161,28 @@ create table if not exists pengaturan_sekolah (
 insert into pengaturan_sekolah (id) values (1) on conflict (id) do nothing;
 
 create or replace function peran_saya() returns text
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select peran from profil where id = auth.uid();
 $$;
 
 create or replace function dasbor_staff()
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare p text := peran_saya(); r jsonb;
 begin
   if p is null or p not in ('guru','admin','superadmin') then
     raise exception 'Tidak diizinkan';
   end if;
   select jsonb_build_object('kartu', jsonb_build_array(
-    jsonb_build_object('label','Ujian Aktif','value',(select count(*) from jadwal_ujian where now() between mulai and selesai)),
-    jsonb_build_object('label','Sesi Berlangsung','value',(select count(*) from sesi_ujian where status = 'berlangsung')),
-    jsonb_build_object('label','Siswa Terdaftar','value',(select count(*) from profil where peran = 'siswa' and not is_hidden)),
-    jsonb_build_object('label','Pelanggaran Hari Ini','value',(select count(*) from pelanggaran where waktu::date = now()::date))
+    jsonb_build_object('label','Ujian Aktif','nilai',(select count(*) from jadwal_ujian where now() between mulai and selesai)),
+    jsonb_build_object('label','Sesi Tergabung','nilai',(select count(*) from sesi_ujian where status = 'berlangsung')),
+    jsonb_build_object('label','Siswa Terdaftar','nilai',(select count(*) from profil where peran = 'siswa' and not is_hidden)),
+    jsonb_build_object('label','Pelanggaran Hari Ini','nilai',(select count(*) from pelanggaran where waktu::date = now()::date))
   )) into r;
   return r;
 end; $$;
 
 create or replace function mulai_sesi_ujian(p_jadwal_id uuid)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare v_sesi sesi_ujian; v_soal jsonb; v_jadwal jadwal_ujian; v_urutan text; v_susulan jadwal_susulan;
 begin
   if peran_saya() <> 'siswa' then raise exception 'Hanya siswa'; end if;
@@ -225,7 +225,7 @@ begin
 end; $$;
 
 create or replace function simpan_jawaban_batch(p_sesi_id uuid, p_payload jsonb)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 declare v_item jsonb;
 begin
   if not exists (select 1 from sesi_ujian where id = p_sesi_id and siswa_id = auth.uid()) then
@@ -239,14 +239,14 @@ begin
 end; $$;
 
 create or replace function selesaikan_sesi_ujian(p_sesi_id uuid)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   update sesi_ujian set status = 'selesai', selesai = now()
   where id = p_sesi_id and siswa_id = auth.uid() and status = 'berlangsung';
 end; $$;
 
 create or replace function catat_pelanggaran(p_sesi_id uuid, p_jenis text, p_keterangan text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 declare v_sesi sesi_ujian; v_batas int; v_jumlah int;
 begin
   select * into v_sesi from sesi_ujian where id = p_sesi_id and siswa_id = auth.uid();
@@ -262,7 +262,7 @@ end; $$;
 
 create or replace function rekap_pelanggaran_siswa()
 returns table (siswa_id uuid, nama text, nisn_nip text, kelas text, jumlah_pelanggaran bigint, didiskualifikasi bigint)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select p.id, p.nama, p.nisn_nip, k.nama,
     count(pl.id),
     count(*) filter (where s.status = 'didiskualifikasi')
@@ -280,7 +280,7 @@ returns table (
   id uuid, waktu timestamptz, waktu_teks text, jenis text, keterangan text,
   nama text, nisn_nip text, kelas text, mapel text, ujian text
 )
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select pl.id, pl.waktu, to_char(pl.waktu, 'DD Mon YYYY, HH24:MI'), pl.jenis, pl.keterangan,
     p.nama, p.nisn_nip, k.nama, mp.nama, j.nama
   from pelanggaran pl
@@ -298,7 +298,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function buat_ujian_susulan(p_jadwal_id uuid, p_siswa_id uuid, p_mulai timestamptz, p_selesai timestamptz)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
   insert into jadwal_susulan (jadwal_id, siswa_id, mulai, selesai, dibuat_oleh)
@@ -309,7 +309,7 @@ end; $$;
 
 create or replace function daftar_siswa_kelas(p_kelas_id uuid default null)
 returns table (id uuid, nama text, nisn_nip text)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select id, nama, nisn_nip from profil
   where peran = 'siswa' and not is_hidden and peran_saya() in ('guru','admin','superadmin')
     and (p_kelas_id is null or kelas_id = p_kelas_id)
@@ -318,7 +318,7 @@ $$;
 
 create or replace function rekap_nilai_jadwal(p_jadwal_id uuid)
 returns table (nama text, nisn_nip text, kelas text, status text, nilai numeric, selesai timestamptz)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select p.nama, p.nisn_nip, k.nama, s.status, s.nilai, s.selesai
   from sesi_ujian s
   join profil p on p.id = s.siswa_id
@@ -329,7 +329,7 @@ $$;
 
 create or replace function statistik_butir_soal(p_bank_id uuid)
 returns table (soal_id uuid, nomor int, jumlah_benar bigint, jumlah_salah bigint, persentase_benar numeric)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select
     s.id, s.nomor,
     count(*) filter (where s.tipe in ('pilihan_ganda','isian_singkat') and lower(trim(j.jawaban)) = lower(trim(s.kunci))),
@@ -348,7 +348,7 @@ $$;
 
 create or replace function daftar_pengguna(p_q text default '')
 returns table (id uuid, nisn_nip text, nama text, peran text, kelas text)
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = public, extensions as $$
   select p.id, p.nisn_nip, p.nama, p.peran, k.nama
   from profil p left join kelas k on k.id = p.kelas_id
   where peran_saya() = 'superadmin'
@@ -358,7 +358,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function tambah_pengguna(p_nisn_nip text, p_nama text, p_peran text, p_password text)
-returns uuid language plpgsql security definer set search_path = public as $$
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
 declare v_id uuid;
 begin
   if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
@@ -373,7 +373,7 @@ begin
 end; $$;
 
 create or replace function reset_password_pengguna(p_user_id uuid, p_password_baru text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
   if exists (select 1 from profil where id = p_user_id and is_hidden) then
@@ -383,7 +383,7 @@ begin
 end; $$;
 
 create or replace function hapus_pengguna(p_user_id uuid)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
   if exists (select 1 from profil where id = p_user_id and is_hidden) then
@@ -393,7 +393,7 @@ begin
 end; $$;
 
 create or replace function ganti_password_sendiri(p_password_baru text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if auth.uid() is null then raise exception 'Belum masuk'; end if;
   update auth.users set encrypted_password = crypt(p_password_baru, gen_salt('bf')), updated_at = now() where id = auth.uid();
@@ -404,7 +404,7 @@ create or replace function siak_simpan_pengaturan(
   p_metode_aktif text, p_pull_url text, p_pull_auth_tipe text, p_pull_auth_header_nama text,
   p_pull_auth_nilai text, p_pull_auth_user text, p_pull_auth_pass text, p_pull_root_path text,
   p_pemetaan_kolom jsonb
-) returns void language plpgsql security definer set search_path = public as $$
+) returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
   update siak_pengaturan set
@@ -416,12 +416,12 @@ begin
 end; $$;
 
 create or replace function siak_baca_pengaturan()
-returns siak_pengaturan language sql stable security definer set search_path = public as $$
+returns siak_pengaturan language sql stable security definer set search_path = public, extensions as $$
   select * from siak_pengaturan where id = 1 and peran_saya() in ('admin','superadmin');
 $$;
 
 create or replace function siak_reset_webhook_secret()
-returns text language plpgsql security definer set search_path = public as $$
+returns text language plpgsql security definer set search_path = public, extensions as $$
 declare v_secret text;
 begin
   if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
@@ -431,7 +431,7 @@ begin
 end; $$;
 
 create or replace function siak_proses_batch(p_payload jsonb, p_force_reset_password boolean default false)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare
   v_item jsonb;
   v_nisn text;
@@ -491,14 +491,14 @@ begin
 end; $$;
 
 create or replace function siak_sinkronkan(p_payload jsonb, p_force_reset_password boolean default false)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 begin
   if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
   return siak_proses_batch(p_payload, p_force_reset_password);
 end; $$;
 
 create or replace function siak_webhook_masuk(p_secret text, p_payload jsonb)
-returns jsonb language plpgsql security definer set search_path = public as $$
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare v_secret_tersimpan text;
 begin
   select webhook_secret into v_secret_tersimpan from siak_pengaturan where id = 1;
@@ -548,7 +548,7 @@ alter table pengaturan_sekolah enable row level security;
 
 drop policy if exists profil_select on profil;
 create policy profil_select on profil for select using (
-  not is_hidden and (id = auth.uid() or peran_saya() in ('guru','admin','superadmin'))
+  id = auth.uid() or (not is_hidden and peran_saya() in ('guru','admin','superadmin'))
 );
 drop policy if exists profil_update_self on profil;
 create policy profil_update_self on profil for update using (id = auth.uid()) with check (id = auth.uid());

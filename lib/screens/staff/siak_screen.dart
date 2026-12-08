@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:excel_plus/excel_plus.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -201,19 +202,47 @@ class _SiakScreenState extends State<SiakScreen> {
     }
   }
 
-  Future<void> _importCsv() async {
-    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv'], withData: true);
-    if (hasil == null || hasil.files.single.bytes == null) return;
-    final teks = utf8.decode(hasil.files.single.bytes!);
+  List<List<String>> _bacaBarisDariCsv(List<int> bytes) {
+    final teks = utf8.decode(bytes);
     final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
-    if (baris.length < 2) return;
-    final header = baris.first.split(',').map((e) => e.trim()).toList();
+    return baris.map((b) => b.split(',').map((e) => e.trim()).toList()).toList();
+  }
+
+  List<List<String>> _bacaBarisDariXlsx(List<int> bytes) {
+    final buku = Excel.decodeBytes(bytes);
+    final sheet = buku.tables[buku.tables.keys.first];
+    if (sheet == null) return [];
+    final hasil = <List<String>>[];
+    for (final baris in sheet.rows) {
+      final kolom = baris.map((sel) => (sel?.value?.toString() ?? '').trim()).toList();
+      if (kolom.every((k) => k.isEmpty)) continue;
+      hasil.add(kolom);
+    }
+    return hasil;
+  }
+
+  Future<void> _importCsv() async {
+    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'xlsx', 'xls'], withData: true);
+    if (hasil == null || hasil.files.single.bytes == null) return;
+    final namaFile = hasil.files.single.name.toLowerCase();
+    final bytes = hasil.files.single.bytes!;
+    List<List<String>> baris;
+    try {
+      baris = namaFile.endsWith('.xlsx') || namaFile.endsWith('.xls') ? _bacaBarisDariXlsx(bytes) : _bacaBarisDariCsv(bytes);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membaca file: $e')));
+      return;
+    }
+    if (baris.length < 2) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File kosong atau formatnya tidak dikenali')));
+      return;
+    }
+    final header = baris.first.map((e) => e.toLowerCase()).toList();
     final payload = <Map<String, dynamic>>[];
-    for (final b in baris.skip(1)) {
-      final kolom = b.split(',');
+    for (final kolom in baris.skip(1)) {
       final item = <String, dynamic>{};
       for (var i = 0; i < header.length && i < kolom.length; i++) {
-        item[header[i]] = kolom[i].trim();
+        item[header[i]] = kolom[i];
       }
       payload.add({
         'nisn_nip': item['nisn'] ?? item['nip'] ?? item['nisn_nip'],
@@ -369,7 +398,7 @@ class _SiakScreenState extends State<SiakScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('Unggah file hasil ekspor SIAK (.csv). Kolom yang dikenali: nisn, nip, nama, kelas.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+        const Text('Unggah file hasil ekspor SIAK (.csv atau .xlsx). Kolom yang dikenali: nisn, nip, nama, kelas.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
         const SizedBox(height: 14),
         ElevatedButton.icon(
           onPressed: _syncBerjalan ? null : _importCsv,
