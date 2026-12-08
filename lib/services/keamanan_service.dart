@@ -9,6 +9,7 @@ class HasilPemeriksaanKeamanan {
   final List<String> aplikasiMod;
   final List<String> aplikasiOverlay;
   final List<String> layananAksesibilitas;
+  final bool tandaTanganValid;
 
   HasilPemeriksaanKeamanan({
     required this.root,
@@ -17,13 +18,21 @@ class HasilPemeriksaanKeamanan {
     required this.aplikasiMod,
     required this.aplikasiOverlay,
     required this.layananAksesibilitas,
+    this.tandaTanganValid = true,
   });
 
   bool get adaMasalah =>
-      root || customRom || virtualSpace || aplikasiMod.isNotEmpty || aplikasiOverlay.isNotEmpty || layananAksesibilitas.isNotEmpty;
+      root ||
+      customRom ||
+      virtualSpace ||
+      aplikasiMod.isNotEmpty ||
+      aplikasiOverlay.isNotEmpty ||
+      layananAksesibilitas.isNotEmpty ||
+      !tandaTanganValid;
 
   List<String> get daftarJenisMasalah {
     final hasil = <String>[];
+    if (!tandaTanganValid) hasil.add('Aplikasi terdeteksi dimodifikasi/bukan rilis asli');
     if (root) hasil.add('Perangkat root');
     if (customRom) hasil.add('Custom ROM/emulator');
     if (virtualSpace) hasil.add('Aplikasi penggandaan/virtual space');
@@ -42,9 +51,10 @@ class HasilPemeriksaanKeamanan {
         aplikasiMod: const [],
         aplikasiOverlay: const [],
         layananAksesibilitas: const [],
+        tandaTanganValid: true,
       );
 
-  factory HasilPemeriksaanKeamanan.fromMap(Map data) {
+  factory HasilPemeriksaanKeamanan.fromMap(Map data, {bool tandaTanganValid = true}) {
     List<String> daftar(Object? v) => v is List ? v.map((e) => e.toString()).toList() : <String>[];
     return HasilPemeriksaanKeamanan(
       root: data['root'] == true,
@@ -53,8 +63,20 @@ class HasilPemeriksaanKeamanan {
       aplikasiMod: daftar(data['aplikasiMod']),
       aplikasiOverlay: daftar(data['aplikasiOverlay']),
       layananAksesibilitas: daftar(data['layananAksesibilitas']),
+      tandaTanganValid: tandaTanganValid,
     );
   }
+}
+
+class StatusDnd {
+  final bool diizinkan;
+  final bool aktif;
+  StatusDnd({required this.diizinkan, required this.aktif});
+  factory StatusDnd.fromMap(Map data) => StatusDnd(
+        diizinkan: data['diizinkan'] == true,
+        aktif: data['aktif'] == true,
+      );
+  static StatusDnd kosong() => StatusDnd(diizinkan: false, aktif: false);
 }
 
 class KeamananService {
@@ -89,11 +111,61 @@ class KeamananService {
     } catch (_) {}
   }
 
-  static Future<HasilPemeriksaanKeamanan> periksaKeamanan() async {
+  static Future<void> bukaPengaturanKecerahan() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('bukaPengaturanKecerahan');
+    } catch (_) {}
+  }
+
+  static Future<void> bunyikanSirine() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('bunyikanSirine');
+    } catch (_) {}
+  }
+
+  static Future<void> hentikanSirine() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('hentikanSirine');
+    } catch (_) {}
+  }
+
+  static Future<int> cekKecerahanLayar() async {
+    if (!Platform.isAndroid) return 255;
+    try {
+      final v = await _saluranMetode.invokeMethod('cekKecerahanLayar');
+      if (v is int) return v;
+    } catch (_) {}
+    return -1;
+  }
+
+  static Future<StatusDnd> cekStatusDnd() async {
+    if (!Platform.isAndroid) return StatusDnd(diizinkan: true, aktif: true);
+    try {
+      final v = await _saluranMetode.invokeMethod('cekStatusDnd');
+      if (v is Map) return StatusDnd.fromMap(v);
+    } catch (_) {}
+    return StatusDnd.kosong();
+  }
+
+  static Future<bool> verifikasiTandaTangan(String harapan) async {
+    if (!Platform.isAndroid) return true;
+    if (harapan.isEmpty) return true;
+    try {
+      final v = await _saluranMetode.invokeMethod('verifikasiTandaTangan', {'harapan': harapan});
+      if (v is bool) return v;
+    } catch (_) {}
+    return false;
+  }
+
+  static Future<HasilPemeriksaanKeamanan> periksaKeamanan({String expectedCertSha256 = ''}) async {
     if (!Platform.isAndroid) return HasilPemeriksaanKeamanan.kosong();
     try {
       final hasil = await _saluranMetode.invokeMethod('periksaKeamanan');
-      if (hasil is Map) return HasilPemeriksaanKeamanan.fromMap(hasil);
+      final tandaTanganValid = await verifikasiTandaTangan(expectedCertSha256);
+      if (hasil is Map) return HasilPemeriksaanKeamanan.fromMap(hasil, tandaTanganValid: tandaTanganValid);
     } catch (_) {}
     return HasilPemeriksaanKeamanan.kosong();
   }

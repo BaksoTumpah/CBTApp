@@ -5,8 +5,15 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.Signature
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -17,12 +24,15 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private val saluranMetode = "cbt/keamanan"
     private val saluranFokus = "cbt/fokus"
     private var pengirimFokus: EventChannel.EventSink? = null
     private var modeUjianAktif = false
+    private var keluarDiizinkan = false
+    private var pemutarSirine: MediaPlayer? = null
 
     private val daftarAksesibilitasAman = setOf(
         "com.google.android.marvin.talkback",
@@ -60,6 +70,15 @@ class MainActivity : FlutterActivity() {
                     if (paket != null) bukaPengaturanAplikasi(paket)
                     hasil.success(null)
                 }
+                "bunyikanSirine" -> { bunyikanSirine(); hasil.success(null) }
+                "hentikanSirine" -> { hentikanSirine(); hasil.success(null) }
+                "cekKecerahanLayar" -> hasil.success(cekKecerahanLayar())
+                "bukaPengaturanKecerahan" -> { bukaPengaturanKecerahan(); hasil.success(null) }
+                "cekStatusDnd" -> hasil.success(cekStatusDnd())
+                "verifikasiTandaTangan" -> {
+                    val harapan = panggilan.argument<String>("harapan") ?: ""
+                    hasil.success(verifikasiTandaTangan(harapan))
+                }
                 else -> hasil.notImplemented()
             }
         }
@@ -76,8 +95,29 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (modeUjianAktif) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            sembunyikanBarSistem()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (modeUjianAktif && !keluarDiizinkan) {
+            bunyikanSirine()
+        }
+    }
+
+    override fun onBackPressed() {
+        if (modeUjianAktif) return
+        super.onBackPressed()
+    }
+
     private fun aktifkanModeUjian() {
         modeUjianAktif = true
+        keluarDiizinkan = false
         try { startLockTask() } catch (_: Exception) {}
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         sembunyikanBarSistem()
@@ -91,6 +131,8 @@ class MainActivity : FlutterActivity() {
 
     private fun nonaktifkanModeUjian() {
         modeUjianAktif = false
+        keluarDiizinkan = true
+        hentikanSirine()
         try { stopLockTask() } catch (_: Exception) {}
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         tampilkanBarSistem()
@@ -127,6 +169,108 @@ class MainActivity : FlutterActivity() {
             intent.data = Uri.parse("package:$paket")
             startActivity(intent)
         } catch (_: Exception) {}
+    }
+
+    private fun bukaPengaturanKecerahan() {
+        try {
+            startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+        } catch (_: Exception) {}
+    }
+
+    private fun cekKecerahanLayar(): Int {
+        return try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private fun cekStatusDnd(): Map<String, Any> {
+        return try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val diizinkan = nm.isNotificationPolicyAccessGranted
+            val aktif = diizinkan && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            mapOf("diizinkan" to diizinkan, "aktif" to aktif)
+        } catch (_: Exception) {
+            mapOf("diizinkan" to false, "aktif" to false)
+        }
+    }
+
+    private fun bunyikanSirine() {
+        try {
+            if (pemutarSirine?.isPlaying == true) return
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
+            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            mp.setDataSource(this, uri)
+            mp.isLooping = true
+            mp.prepare()
+            mp.start()
+            pemutarSirine = mp
+            try {
+                val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                if (getar.hasVibrator()) {
+                    getar.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 300, 500), 0))
+                }
+            } catch (_: Exception) {}
+        } catch (_: Exception) {}
+    }
+
+    private fun hentikanSirine() {
+        try {
+            pemutarSirine?.let {
+                if (it.isPlaying) it.stop()
+                it.release()
+            }
+        } catch (_: Exception) {}
+        pemutarSirine = null
+        try {
+            val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            getar.cancel()
+        } catch (_: Exception) {}
+    }
+
+    private fun verifikasiTandaTangan(harapan: String): Boolean {
+        if (harapan.isBlank()) return true
+        return try {
+            val tandaTangan = ambilSignature() ?: return false
+            val digest = MessageDigest.getInstance("SHA-256")
+            val hashBytes = digest.digest(tandaTangan.toByteArray())
+            val hex = hashBytes.joinToString("") { "%02x".format(it) }
+            hex.equals(harapan.replace(":", "").trim(), ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ambilSignature(): ByteArray? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val sigInfo = info.signingInfo
+                val tanda: Array<Signature>? = if (sigInfo?.hasMultipleSigners() == true) {
+                    sigInfo.apkContentsSigners
+                } else {
+                    sigInfo?.signingCertificateHistory
+                }
+                tanda?.firstOrNull()?.toByteArray()
+            } else {
+                val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                info.signatures?.firstOrNull()?.toByteArray()
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun periksaKeamanan(): Map<String, Any> {

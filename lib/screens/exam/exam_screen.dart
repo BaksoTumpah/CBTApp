@@ -7,8 +7,10 @@ import '../../db/local_db.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/sync_service.dart';
 import '../../services/supa.dart';
+import '../../config.dart';
 import '../../services/keamanan_service.dart';
 import '../../widgets/keyboard_khusus.dart';
+import '../keamanan/perbaikan_screen.dart';
 
 class ExamScreen extends StatefulWidget {
   final String sesiId;
@@ -32,6 +34,7 @@ class _ExamScreenState extends State<ExamScreen> {
   int _sisaDetik = 0;
   StreamSubscription<bool>? _fokusSub;
   int _jumlahKehilanganFokus = 0;
+  Timer? _pemeriksaBerkala;
 
   @override
   void initState() {
@@ -42,12 +45,17 @@ class _ExamScreenState extends State<ExamScreen> {
     _muat();
     _periksaIntegritas();
     _fokusSub = KeamananService.perubahanFokus.listen(_saatFokusBerubah);
+    _pemeriksaBerkala = Timer.periodic(const Duration(seconds: 15), (_) => _periksaIntegritas());
   }
 
   void _saatFokusBerubah(bool adaFokus) {
-    if (adaFokus) return;
-    _jumlahKehilanganFokus++;
-    _catat('Layar kehilangan fokus', 'Kemungkinan ada tampilan lain (overlay/aplikasi lain) yang muncul di atas layar ujian. Kejadian ke-$_jumlahKehilanganFokus.');
+    if (!adaFokus) {
+      _jumlahKehilanganFokus++;
+      KeamananService.bunyikanSirine();
+      _catat('Layar kehilangan fokus', 'Kemungkinan ada tampilan lain (overlay/aplikasi lain) yang muncul di atas layar ujian. Kejadian ke-$_jumlahKehilanganFokus.');
+    } else {
+      KeamananService.hentikanSirine();
+    }
   }
 
   Future<void> _catat(String jenis, String keterangan) async {
@@ -61,7 +69,11 @@ class _ExamScreenState extends State<ExamScreen> {
   }
 
   Future<void> _periksaIntegritas() async {
-    final hasil = await KeamananService.periksaKeamanan();
+    final hasil = await KeamananService.periksaKeamanan(expectedCertSha256: Cfg.expectedCertSha256);
+    if (!hasil.tandaTanganValid) {
+      await _catat('Aplikasi dimodifikasi', 'Tanda tangan aplikasi tidak cocok dengan rilis resmi');
+      await KeamananService.bunyikanSirine();
+    }
     if (hasil.root) await _catat('Perangkat root', 'Terindikasi berdasarkan pemeriksaan sisi klien');
     if (hasil.customRom) await _catat('Custom ROM/emulator', 'Terindikasi berdasarkan pemeriksaan sisi klien');
     if (hasil.virtualSpace) await _catat('Aplikasi penggandaan/virtual space', 'Terindikasi berdasarkan pemeriksaan sisi klien');
@@ -73,6 +85,12 @@ class _ExamScreenState extends State<ExamScreen> {
     }
     for (final p in hasil.layananAksesibilitas) {
       await _catat('Layanan aksesibilitas pihak ketiga', 'Paket terpasang: $p');
+    }
+    if (hasil.adaMasalah && mounted) {
+      await KeamananService.bunyikanSirine();
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PerbaikanKeamananScreen(tujuan: () => ExamScreen(sesiId: widget.sesiId, profil: widget.profil)),
+      ));
     }
   }
 
@@ -141,6 +159,8 @@ class _ExamScreenState extends State<ExamScreen> {
   void dispose() {
     _ticker?.cancel();
     _fokusSub?.cancel();
+    _pemeriksaBerkala?.cancel();
+    KeamananService.hentikanSirine();
     _sync.dispose();
     _conn.dispose();
     super.dispose();

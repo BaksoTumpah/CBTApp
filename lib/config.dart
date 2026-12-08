@@ -25,4 +25,6 @@ class Cfg {
 
   static const engineVersion = '1.0';
   static const developerCredit = '..........';
+
+  static const expectedCertSha256 = String.fromEnvironment('EXPECTED_CERT_SHA256', defaultValue: '');
 }

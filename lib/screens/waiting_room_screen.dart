@@ -7,6 +7,7 @@ import '../services/waiting_room.dart';
 import '../services/supa.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
+import 'keamanan/persyaratan_ujian_screen.dart';
 
 class WaitingRoomScreen extends StatefulWidget {
   final Profil profil;
@@ -64,7 +65,9 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       }).toList();
       await LocalDb.simpanJadwalDanSoal(sesiId: sesiId, jadwal: jadwal, soalList: soalList);
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ExamScreen(sesiId: sesiId, profil: widget.profil)));
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => PersyaratanUjianScreen(tujuan: () => ExamScreen(sesiId: sesiId, profil: widget.profil)),
+      ));
     } catch (e) {
       setState(() {
         _mengunduh = false;

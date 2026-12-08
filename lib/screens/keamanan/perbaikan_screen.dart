@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../config.dart';
 import '../../theme.dart';
 import '../../services/keamanan_service.dart';
 
@@ -21,13 +22,15 @@ class _PerbaikanKeamananScreenState extends State<PerbaikanKeamananScreen> {
 
   Future<void> _periksa() async {
     setState(() => _memeriksa = true);
-    final hasil = await KeamananService.periksaKeamanan();
+    final hasil = await KeamananService.periksaKeamanan(expectedCertSha256: Cfg.expectedCertSha256);
     if (!mounted) return;
     setState(() {
       _hasil = hasil;
       _memeriksa = false;
     });
     if (!hasil.adaMasalah && mounted) {
+      await KeamananService.hentikanSirine();
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => widget.tujuan()));
     }
   }
