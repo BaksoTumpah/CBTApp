@@ -19,8 +19,12 @@ Panduan ini mengasumsikan Anda belum pernah memakai GitHub sama sekali. Ikuti ur
 3. Pilih **Private** (supaya kode Anda tidak terlihat orang lain secara publik) — klik lingkaran di samping tulisan **Private**.
 4. Jangan centang opsi "Add a README file" atau lainnya, biarkan semua kosong.
 5. Klik tombol hijau **Create repository**.
-6. Anda akan diarahkan ke halaman repository kosong dengan instruksi di tengah layar — ABAIKAN instruksi itu (tidak perlu pakai perintah `git` lewat terminal), kita akan upload lewat browser saja.
+6. Anda akan diarahkan ke halaman repository kosong dengan instruksi di tengah layar.
 [GAMBAR: halaman "Create a new repository" dengan nama diisi dan opsi Private dipilih]
+
+Ada 2 cara untuk mengisi repository ini dengan source code: lewat **browser** (Langkah 3) atau lewat **Command Prompt/Terminal** (Langkah 3 Alternatif). Pilih salah satu saja, tidak perlu dua-duanya.
+
+**Kenapa ada cara alternatif lewat Command Prompt/Terminal:** cara upload lewat browser (drag-and-drop) kadang **diam-diam melewatkan/tidak mengupload berkas atau folder yang namanya diawali titik**, misalnya folder `.github` — padahal folder inilah yang berisi pengaturan build otomatis aplikasi ini. Kalau folder `.github` tidak ikut terupload, build otomatis tidak akan pernah berjalan tanpa ada pesan error yang jelas. Cara lewat Command Prompt/Terminal di Langkah 3 Alternatif ini menjamin SEMUA berkas ikut terupload, termasuk yang diawali titik.
 
 ## Langkah 3 — Upload Seluruh Source Code
 
@@ -29,8 +33,65 @@ Panduan ini mengasumsikan Anda belum pernah memakai GitHub sama sekali. Ikuti ur
 3. **Pilih SEMUA isi folder tersebut sekaligus** (klik 1 file, tekan Ctrl+A untuk pilih semua di Windows, atau Cmd+A di Mac), lalu **drag/seret** semuanya ke area kotak putus-putus di halaman GitHub tadi. Tunggu sampai semua ter-upload (progress bar di setiap file akan selesai).
    - Catatan: upload harus berupa ISI dari dalam folder paket, bukan folder paket itu sendiri yang dibungkus satu folder lagi. Pastikan setelah upload selesai, folder `lib` dan folder `.github` langsung terlihat di halaman utama repository (bukan tersembunyi di dalam satu folder pembungkus lagi).
 4. Scroll ke bawah, di kolom "Commit changes" ketik bebas misalnya `Upload source code awal`, lalu klik tombol hijau **Commit changes**.
-5. Tunggu sampai semua file selesai diproses dan halaman kembali menampilkan daftar file repository Anda (folder `lib`, `.github`, dll sudah terlihat).
+5. Tunggu sampai semua file selesai diproses dan halaman kembali menampilkan daftar file repository Anda.
+6. **Wajib dicek:** pastikan folder `.github` benar-benar terlihat di daftar file repository Anda (kadang namanya tersembunyi di tampilan file manager komputer Anda sendiri karena diawali titik, jadi mungkin Anda juga tidak sengaja tidak men-drag-nya). Kalau folder `.github` TIDAK ada di daftar file GitHub, ulangi upload khusus folder itu, atau pakai cara Command Prompt/Terminal di Langkah 3 Alternatif di bawah ini.
 [GAMBAR: tombol "Add file → Upload files" dan area drag-and-drop di halaman repository GitHub]
+
+## Langkah 3 Alternatif — Upload Lewat Command Prompt/Terminal
+
+Pakai cara ini kalau cara browser di atas gagal mengupload folder `.github`, atau kalau Anda memang lebih suka cara ini sejak awal.
+
+### 3A.1 — Pasang Git di Komputer
+
+**Windows:**
+1. Buka `https://git-scm.com/downloads`, unduh installer untuk Windows, jalankan, klik **Next** terus sampai **Install**, lalu **Finish** (semua pengaturan default sudah cukup, tidak perlu diubah).
+2. Buka Command Prompt (tekan tombol Windows, ketik `cmd`, Enter).
+3. Ketik `git --version` lalu Enter. Kalau muncul tulisan seperti `git version 2.x.x`, berarti berhasil terpasang.
+
+**Mac:**
+1. Buka Terminal (Cmd+Space, ketik "Terminal", Enter).
+2. Ketik `git --version` lalu Enter.
+3. Kalau belum ada, Mac akan menawarkan instalasi "Command Line Tools" — klik **Install** dan tunggu sampai selesai, lalu coba lagi `git --version`.
+
+### 3A.2 — Buat Personal Access Token (Pengganti Password GitHub)
+
+GitHub tidak lagi menerima password akun biasa untuk upload lewat Command Prompt/Terminal. Anda perlu membuat "token" khusus sekali saja:
+
+1. Login ke github.com, klik foto profil Anda di pojok kanan atas, klik **Settings**.
+2. Di sidebar kiri paling bawah, klik **Developer settings**.
+3. Klik **Personal access tokens** → **Tokens (classic)**.
+4. Klik **Generate new token** → **Generate new token (classic)**.
+5. Isi **Note** bebas, misalnya `upload cbt sekolah`.
+6. Bagian **Expiration**, pilih `90 days` atau `No expiration` (kalau pilih ada masa berlaku, nanti perlu dibuat token baru lagi setelah habis masa berlakunya).
+7. Centang kotak **repo** (yang paling atas, ini otomatis mencentang semua sub-kotak di bawahnya).
+8. Scroll ke bawah, klik tombol hijau **Generate token**.
+9. **Token akan muncul SEKALI SAJA** berbentuk teks panjang diawali `ghp_...`. **Salin dan simpan di tempat aman sekarang juga** (Notes HP), karena halaman ini tidak bisa dibuka lagi dan token tidak akan terlihat lagi setelah Anda meninggalkan halaman ini.
+[GAMBAR: halaman Generate new token (classic) dengan kotak repo tercentang dan tombol Generate token]
+
+### 3A.3 — Upload Source Code Lewat Command Prompt/Terminal
+
+1. Di GitHub, buka halaman repository kosong yang sudah Anda buat di Langkah 2. Klik tombol hijau **Code**, salin alamat yang muncul (bentuknya `https://github.com/namaakun/cbt-sekolah-saya.git`).
+2. Buka Command Prompt (Windows) atau Terminal (Mac).
+3. Pindah ke folder tempat paket source code Anda diekstrak. Contoh kalau filenya ada di folder Downloads lalu diekstrak ke folder bernama `Paket_Source_Code_CBT_Sekolah`:
+   - Windows: `cd Downloads\Paket_Source_Code_CBT_Sekolah\01_Source_Code_Siap_Upload_GitHub`
+   - Mac: `cd Downloads/Paket_Source_Code_CBT_Sekolah/01_Source_Code_Siap_Upload_GitHub`
+   (Sesuaikan nama folder persis dengan yang ada di komputer Anda. Kalau ragu lokasi foldernya, buka folder itu di File Explorer/Finder, lalu ketik `cd ` diikuti drag folder tersebut ke jendela Command Prompt/Terminal — alamatnya akan terisi otomatis.)
+4. Pastikan Anda sudah benar-benar berada di dalam folder yang isinya langsung folder `lib`, `.github`, `supabase`, dll (bukan satu folder pembungkus lagi). Cek dengan ketik `dir` (Windows) atau `ls -a` (Mac) — tanda `-a` di Mac supaya folder `.github` yang diawali titik juga ikut ditampilkan.
+5. Jalankan perintah-perintah berikut satu per satu (tekan Enter setelah tiap baris, tunggu selesai baru lanjut baris berikutnya):
+   ```
+   git init
+   git add .
+   git commit -m "Upload source code awal"
+   git branch -M main
+   git remote add origin https://github.com/namaakun/cbt-sekolah-saya.git
+   git push -u origin main
+   ```
+   Ganti `namaakun/cbt-sekolah-saya` di baris `git remote add origin` dengan alamat repository Anda sendiri dari langkah 1 di atas.
+6. Saat `git push` berjalan, akan muncul permintaan login:
+   - **Username**: ketik username GitHub Anda.
+   - **Password**: JANGAN ketik password akun GitHub biasa. Tempel/ketik **Personal Access Token** dari langkah 3A.2 tadi (yang diawali `ghp_...`).
+7. Tunggu sampai proses upload selesai (akan terlihat progress persentase). Kalau tidak ada tulisan error merah di akhir, berarti berhasil.
+8. Buka kembali halaman repository Anda di browser, refresh, pastikan semua folder termasuk `.github` sudah terlihat.
 
 ## Langkah 4 — Pasang 2 Secret dari Supabase
 
