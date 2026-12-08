@@ -244,7 +244,7 @@ class MainActivity : FlutterActivity() {
         return try {
             val tandaTangan = ambilSignature() ?: return false
             val digest = MessageDigest.getInstance("SHA-256")
-            val hashBytes = digest.digest(tandaTangan.toByteArray())
+            val hashBytes = digest.digest(tandaTangan)
             val hex = hashBytes.joinToString("") { "%02x".format(it) }
             hex.equals(harapan.replace(":", "").trim(), ignoreCase = true)
         } catch (_: Exception) {
