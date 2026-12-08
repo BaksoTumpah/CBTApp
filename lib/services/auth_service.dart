@@ -27,8 +27,10 @@ class AuthService {
       return AuthResult.sukses(Profil.fromJson(row));
     } on AuthException catch (e) {
       return AuthResult.gagal(e.message.contains('Invalid') ? 'NISN/NIP atau password salah.' : e.message);
-    } catch (_) {
-      return AuthResult.gagal('Tidak dapat terhubung ke server.');
+    } on PostgrestException catch (e) {
+      return AuthResult.gagal('Gagal mengambil data profil: ${e.message}');
+    } catch (e) {
+      return AuthResult.gagal('Tidak dapat terhubung ke server. ($e)');
     }
   }
 
