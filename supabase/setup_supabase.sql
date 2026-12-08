@@ -510,6 +510,27 @@ end; $$;
 
 grant execute on function siak_webhook_masuk(text, jsonb) to anon;
 
+grant usage on schema public to anon, authenticated;
+
+grant select, insert, update, delete on
+  profil,
+  kelas,
+  mata_pelajaran,
+  bank_soal,
+  soal,
+  jadwal_ujian,
+  sesi_ujian,
+  jadwal_susulan,
+  jawaban,
+  pelanggaran,
+  token_ujian,
+  sinkron_log,
+  siak_pengaturan,
+  pengaturan_sekolah
+to authenticated;
+
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+
 alter table profil enable row level security;
 alter table kelas enable row level security;
 alter table mata_pelajaran enable row level security;
