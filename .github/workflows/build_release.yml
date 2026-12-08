@@ -111,6 +111,7 @@ jobs:
           path: "CBTSmansa Demo.ipa"
 
   macos:
+    if: vars.SKIP_MACOS != 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
