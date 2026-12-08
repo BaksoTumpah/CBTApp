@@ -29,12 +29,22 @@ jobs:
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || \
             sed -i '0,/<application/s//<uses-permission android:name="android.permission.INTERNET"\/>\n    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"\/>\n    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i '0,/defaultConfig {/s//defaultConfig {\n        ndk {\n            abiFilters += listOf("armeabi-v7a", "arm64-v8a")\n        }/' android/app/build.gradle.kts
+          sed -i '0,/    buildTypes {/s//    signingConfigs {\n        create("release") {\n            if (!System.getenv("CBT_KEYSTORE_PASSWORD").isNullOrEmpty()) {\n                storeFile = file("keystore_ci.jks")\n                storePassword = System.getenv("CBT_KEYSTORE_PASSWORD")\n                keyAlias = System.getenv("CBT_KEY_ALIAS")\n                keyPassword = System.getenv("CBT_KEY_PASSWORD")\n            }\n        }\n    }\n    buildTypes {/' android/app/build.gradle.kts
           sed -i '0,/signingConfig = signingConfigs.getByName("debug")/s//signingConfig = signingConfigs.getByName("debug")\n            isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))/' android/app/build.gradle.kts
+          sed -i 's/signingConfig = signingConfigs.getByName("debug")/signingConfig = if (System.getenv("CBT_KEYSTORE_PASSWORD").isNullOrEmpty()) signingConfigs.getByName("debug") else signingConfigs.getByName("release")/' android/app/build.gradle.kts
           mkdir -p android/app/src/main/kotlin/com/example/cbtsmansa_demo
           find android/app/src/main -name "MainActivity.kt" -delete
           find android/app/src/main -name "MainActivity.java" -delete
           cp native_android/MainActivity.kt android/app/src/main/kotlin/com/example/cbtsmansa_demo/MainActivity.kt
       - run: flutter pub get
+      - name: Siapkan keystore rilis (kalau secret tersedia)
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > android/app/keystore_ci.jks
+            echo "CBT_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "CBT_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "CBT_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          fi
       - run: |
           flutter build apk --release --split-per-abi \
             --obfuscate --split-debug-info=build/debug-info \
