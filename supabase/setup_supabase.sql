@@ -364,10 +364,10 @@ begin
   if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
   if p_peran not in ('siswa','guru','admin') then raise exception 'Peran tidak valid'; end if;
   v_id := gen_random_uuid();
-  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data)
+  insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data, confirmation_token, email_change, email_change_token_new, recovery_token)
   values (v_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
     p_nisn_nip || '@cbtsmansa.local', crypt(p_password, gen_salt('bf')), now(), now(), now(),
-    '{"provider":"email","providers":["email"]}', '{}');
+    '{"provider":"email","providers":["email"]}', '{}', '', '', '', '');
   insert into profil (id, nisn_nip, nama, peran) values (v_id, p_nisn_nip, p_nama, p_peran);
   return v_id;
 end; $$;
@@ -466,11 +466,13 @@ begin
         v_new_id := gen_random_uuid();
         insert into auth.users (
           id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
-          created_at, updated_at, raw_app_meta_data, raw_user_meta_data
+          created_at, updated_at, raw_app_meta_data, raw_user_meta_data,
+          confirmation_token, email_change, email_change_token_new, recovery_token
         ) values (
           v_new_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
           v_nisn || '@cbtsmansa.local', crypt(coalesce(v_item->>'password', v_nisn), gen_salt('bf')),
-          now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'
+          now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}',
+          '', '', '', ''
         );
         insert into profil (id, nisn_nip, nama, peran, kelas_id) values (v_new_id, v_nisn, v_nama, v_peran, v_kelas_id);
       else
@@ -637,28 +639,7 @@ begin
   end if;
 end $$;
 
-select 'BLOK_DEMO_MULAI';
-do $$
-declare
-  v_ds uuid := gen_random_uuid();
-  v_dg uuid := gen_random_uuid();
-  v_dw uuid := gen_random_uuid();
-  v_dkelas uuid;
-begin
-  if not exists (select 1 from profil where nisn_nip = 'demo_superadmin') then
-    select id into v_dkelas from kelas limit 1;
-    insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values
-    (v_ds, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'demo_superadmin@cbtsmansa.local', crypt('DemoSuperadmin!2026', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
-    (v_dg, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'demo_guru@cbtsmansa.local', crypt('DemoGuru!2026', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
-    (v_dw, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'demo_siswa@cbtsmansa.local', crypt('DemoSiswa!2026', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
-
-    insert into profil (id, nisn_nip, nama, peran, kelas_id) values
-    (v_ds, 'demo_superadmin', 'Demo Super Admin', 'superadmin', null),
-    (v_dg, 'demo_guru', 'Demo Guru', 'guru', null),
-    (v_dw, 'demo_siswa', 'Demo Siswa', 'siswa', v_dkelas);
-  end if;
-end $$;
-select 'BLOK_DEMO_SELESAI';
+delete from auth.users where email in ('demo_superadmin@cbtsmansa.local', 'demo_guru@cbtsmansa.local', 'demo_siswa@cbtsmansa.local');
 
 update auth.users
 set

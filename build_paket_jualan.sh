@@ -35,8 +35,7 @@ cp supabase/setup_supabase.sql "$OUT/$D2/"
 cp docs/*.md "$OUT/$D3/"
 cp templates/*.csv "$OUT/$D4/"
 
-echo "==> Menghapus blok akun demo dari setup_supabase.sql..."
-sed -i '/BLOK_DEMO_MULAI/,/BLOK_DEMO_SELESAI/d' "$OUT/$D2/setup_supabase.sql"
+echo "==> Mewajibkan ganti password superadmin default..."
 sed -i "s/superadmin123/GANTI_SETELAH_INSTAL/" "$OUT/$D2/setup_supabase.sql"
 
 cd "$OUT" && zip -rq "../$ZIP" "$D1" "$D2" "$D3" "$D4" && cd ..
