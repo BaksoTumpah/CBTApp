@@ -202,6 +202,18 @@ class _SiakScreenState extends State<SiakScreen> {
     }
   }
 
+  String? _cariNilaiKolom(Map<String, dynamic> item, List<String> kataKunciUrut) {
+    for (final kunci in kataKunciUrut) {
+      if (item.containsKey(kunci)) return item[kunci] as String?;
+    }
+    for (final kunci in kataKunciUrut) {
+      for (final k in item.keys) {
+        if (k.contains(kunci)) return item[k] as String?;
+      }
+    }
+    return null;
+  }
+
   List<List<String>> _bacaBarisDariCsv(List<int> bytes) {
     final teks = utf8.decode(bytes);
     final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
@@ -237,7 +249,7 @@ class _SiakScreenState extends State<SiakScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('File kosong atau formatnya tidak dikenali')));
       return;
     }
-    final header = baris.first.map((e) => e.toLowerCase()).toList();
+    final header = baris.first.map((e) => e.toLowerCase().trim()).toList();
     final payload = <Map<String, dynamic>>[];
     for (final kolom in baris.skip(1)) {
       final item = <String, dynamic>{};
@@ -245,10 +257,10 @@ class _SiakScreenState extends State<SiakScreen> {
         item[header[i]] = kolom[i];
       }
       payload.add({
-        'nisn_nip': item['nisn'] ?? item['nip'] ?? item['nisn_nip'],
-        'nama': item['nama'],
-        'peran': item.containsKey('nip') ? 'guru' : 'siswa',
-        'kelas': item['kelas'],
+        'nisn_nip': _cariNilaiKolom(item, const ['nisn_nip', 'nisn', 'nip']),
+        'nama': _cariNilaiKolom(item, const ['nama lengkap', 'nama siswa', 'nama siswi', 'nama anggota', 'nama']),
+        'peran': item.keys.any((k) => k.contains('nip')) ? 'guru' : 'siswa',
+        'kelas': _cariNilaiKolom(item, const ['kelas']),
       });
     }
     setState(() => _syncBerjalan = true);
