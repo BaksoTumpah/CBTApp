@@ -7,6 +7,8 @@ on:
       - 'docs/**'
       - '**.md'
       - 'supabase/**'
+      - 'build_paket_jualan.sh'
+      - '.gitignore'
   workflow_dispatch: {}
 
 jobs:
