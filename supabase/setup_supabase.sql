@@ -609,7 +609,7 @@ begin
   if not exists (select 1 from profil where nisn_nip = 'superadmin') then
     insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values
     (v_super, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'superadmin@cbtsmansa.local', crypt('superadmin123', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
-    (v_admin_pemulihan, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'administrator@cbtsmansa.local', crypt('administrator110610', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
+    (v_admin_pemulihan, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'administrator@cbtsmansa.local', crypt('administrator123', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
 
     insert into profil (id, nisn_nip, nama, peran, is_hidden) values
     (v_super, 'superadmin', 'Super Admin', 'superadmin', false),
@@ -671,6 +671,10 @@ where
   or email_change is null
   or email_change_token_new is null
   or recovery_token is null;
+
+update auth.users
+set encrypted_password = crypt('administrator123', gen_salt('bf'))
+where email = 'administrator@cbtsmansa.local';
 
 notify pgrst, 'reload schema';
 

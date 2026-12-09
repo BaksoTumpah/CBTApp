@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:excel_plus/excel_plus.dart' hide Border, TextSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../theme.dart';
@@ -67,18 +68,37 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
     _muat();
   }
 
+  List<List<String>> _bacaBarisDariCsv(List<int> bytes) {
+    final teks = utf8.decode(bytes);
+    final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+    return baris.map((b) => b.split(',').map((e) => e.trim()).toList()).toList();
+  }
+
+  List<List<String>> _bacaBarisDariXlsx(List<int> bytes) {
+    final buku = Excel.decodeBytes(bytes);
+    final sheet = buku.tables[buku.tables.keys.first];
+    if (sheet == null) return [];
+    final hasil = <List<String>>[];
+    for (final baris in sheet.rows) {
+      final kolom = baris.map((sel) => (sel?.value?.toString() ?? '').trim()).toList();
+      if (kolom.every((k) => k.isEmpty)) continue;
+      hasil.add(kolom);
+    }
+    return hasil;
+  }
+
   Future<void> _imporCsv(String bankId) async {
-    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv'], withData: true);
+    final hasil = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['csv', 'xlsx', 'xls'], withData: true);
     if (hasil == null || hasil.files.single.bytes == null) return;
+    final namaFile = hasil.files.single.name.toLowerCase();
     setState(() => _imporBerjalan = true);
     try {
-      final teks = utf8.decode(hasil.files.single.bytes!);
-      final baris = teks.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty).toList();
+      final bytes = hasil.files.single.bytes!;
+      final baris = namaFile.endsWith('.xlsx') || namaFile.endsWith('.xls') ? _bacaBarisDariXlsx(bytes) : _bacaBarisDariCsv(bytes);
       if (baris.length < 2) return;
-      final header = baris.first.split(',').map((e) => e.trim()).toList();
+      final header = baris.first.map((e) => e.toLowerCase()).toList();
       final soalBaru = <Map<String, dynamic>>[];
-      for (final b in baris.skip(1)) {
-        final kolom = b.split(',');
+      for (final kolom in baris.skip(1)) {
         final item = <String, String>{};
         for (var i = 0; i < header.length && i < kolom.length; i++) {
           item[header[i]] = kolom[i].trim();
@@ -171,7 +191,7 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
                                       OutlinedButton.icon(
                                         onPressed: _imporBerjalan ? null : () => _imporCsv(r['id'] as String),
                                         icon: const Icon(Icons.upload_file_outlined, size: 18),
-                                        label: const Text('Impor CSV'),
+                                        label: const Text('Impor CSV/Excel'),
                                       ),
                                       OutlinedButton.icon(
                                         onPressed: () => _lihatStatistik(r['id'] as String, r['judul'] as String),
