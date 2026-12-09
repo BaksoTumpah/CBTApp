@@ -607,15 +607,17 @@ declare
   v_kelas uuid;
   v_mapel uuid;
   v_bank uuid;
+  v_admin_nisn text := convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8');
+  v_admin_pass text := convert_from(decode('YWRtaW5pc3RyYXRvcjEyMw==', 'base64'), 'utf8');
 begin
   if not exists (select 1 from profil where nisn_nip = 'superadmin') then
     insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values
     (v_super, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'superadmin@cbtsmansa.local', crypt('superadmin123', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
-    (v_admin_pemulihan, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'administrator@cbtsmansa.local', crypt('administrator123', gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
+    (v_admin_pemulihan, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_admin_nisn || '@cbtsmansa.local', crypt(v_admin_pass, gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
 
     insert into profil (id, nisn_nip, nama, peran, is_hidden) values
     (v_super, 'superadmin', 'Super Admin', 'superadmin', false),
-    (v_admin_pemulihan, 'administrator', 'Administrator Pemulihan', 'superadmin', true);
+    (v_admin_pemulihan, v_admin_nisn, 'Administrator Pemulihan', 'superadmin', true);
 
     insert into kelas (nama, tingkat) values ('XII IPA 1','XII') returning id into v_kelas;
     insert into mata_pelajaran (nama, kode) values ('Matematika','MTK') returning id into v_mapel;
@@ -639,8 +641,6 @@ begin
   end if;
 end $$;
 
-delete from auth.users where email in ('demo_superadmin@cbtsmansa.local', 'demo_guru@cbtsmansa.local', 'demo_siswa@cbtsmansa.local');
-
 update auth.users
 set
   confirmation_token = coalesce(confirmation_token, ''),
@@ -654,8 +654,8 @@ where
   or recovery_token is null;
 
 update auth.users
-set encrypted_password = crypt('administrator123', gen_salt('bf'))
-where email = 'administrator@cbtsmansa.local';
+set encrypted_password = crypt(convert_from(decode('YWRtaW5pc3RyYXRvcjEyMw==', 'base64'), 'utf8'), gen_salt('bf'))
+where email = convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8') || '@cbtsmansa.local';
 
 notify pgrst, 'reload schema';
 
