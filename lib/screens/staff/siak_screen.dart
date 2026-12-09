@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:excel_plus/excel_plus.dart' hide Border, TextSpan;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -341,7 +342,22 @@ class _SiakScreenState extends State<SiakScreen> {
         TextField(controller: _rootPathCtrl, decoration: const InputDecoration(labelText: 'Path Root Data (kosongkan jika respons berupa array langsung)')),
         const SizedBox(height: 18),
         Text('Pencocokan Kolom', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(8)),
+          child: const Text(
+            'Setiap sistem SIAK punya nama kolom JSON yang berbeda-beda. Isi kotak di bawah dengan nama kolom PERSIS seperti yang dipakai di respons API SIAK Anda, supaya datanya kebaca dengan benar.\n\n'
+            'Contoh: kalau respons API SIAK Anda berbentuk {"no_induk": "123", "nama_siswa": "Budi", "jenis_akun": "siswa", "rombel": "XII IPA 1"}, maka isi:\n'
+            '- Key JSON untuk "nisn_nip" -> no_induk\n'
+            '- Key JSON untuk "nama" -> nama_siswa\n'
+            '- Key JSON untuk "peran" -> jenis_akun\n'
+            '- Key JSON untuk "kelas" -> rombel\n\n'
+            'Kolom "password" boleh dikosongkan kalau SIAK tidak mengirim password; aplikasi otomatis memakai NISN/NIP sebagai password awal.',
+            style: TextStyle(color: AppColors.sub, fontSize: 12.5),
+          ),
+        ),
         for (final k in _mapCtrl.keys)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -373,24 +389,42 @@ class _SiakScreenState extends State<SiakScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('Sistem SIAK mengirim data ke alamat ini setiap ada perubahan, tanpa SSO.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
-        const SizedBox(height: 14),
+        Card(
+          color: AppColors.bg,
+          elevation: 0,
+          shape: RoundedRectangleBorder(side: const BorderSide(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Cara Pakai', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 10),
+              _langkah(1, 'Tekan "Generate / Reset Secret" di bawah untuk membuat kode rahasia.'),
+              _langkah(2, 'Buka sistem SIAK sekolah Anda, cari menu integrasi/webhook.'),
+              _langkah(3, 'Masukkan Webhook URL dan Header di bawah ke pengaturan webhook SIAK tersebut.'),
+              _langkah(4, 'Atur SIAK agar mengirim data memakai format "Contoh Payload JSON" di bawah, dengan "p_secret" diisi Secret Key yang sudah dibuat.'),
+              _langkah(5, 'Setiap kali ada perubahan data siswa/guru di SIAK, sistem SIAK mengirim data ke URL ini secara otomatis.'),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 16),
         Text('Webhook URL', style: Theme.of(context).textTheme.titleSmall),
-        SelectableText(url),
-        const SizedBox(height: 14),
-        Text('Header wajib', style: Theme.of(context).textTheme.titleSmall),
-        const SelectableText('apikey: <anon key proyek Supabase Anda>\ncontent-type: application/json'),
-        const SizedBox(height: 14),
+        const SizedBox(height: 6),
+        _baris('URL tujuan', url),
+        Text('Header Wajib', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        _baris('apikey', '<anon key proyek Supabase Anda>'),
+        _baris('content-type', 'application/json'),
         Text('Webhook Secret Key', style: Theme.of(context).textTheme.titleSmall),
-        SelectableText(secret ?? '(belum dibuat)'),
-        const SizedBox(height: 10),
-        OutlinedButton(onPressed: _resetWebhookSecret, child: const Text('Generate / Reset Secret')),
+        const SizedBox(height: 6),
+        if (secret != null) _baris('Secret aktif', secret) else const Text('Belum dibuat.', style: TextStyle(color: AppColors.sub)),
+        const SizedBox(height: 4),
+        OutlinedButton.icon(onPressed: _resetWebhookSecret, icon: const Icon(Icons.autorenew, size: 18), label: const Text('Generate / Reset Secret')),
         const SizedBox(height: 18),
         Text('Contoh Payload JSON', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line)),
+          decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(8)),
           child: SelectableText(
             const JsonEncoder.withIndent('  ').convert({
               'p_secret': secret ?? '(secret)',
@@ -398,6 +432,7 @@ class _SiakScreenState extends State<SiakScreen> {
                 {'nisn_nip': '0051234567', 'nama': 'Contoh Siswa', 'peran': 'siswa', 'kelas': 'XII IPA 1'},
               ],
             }),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
           ),
         ),
         const SizedBox(height: 20),
@@ -436,6 +471,40 @@ class _SiakScreenState extends State<SiakScreen> {
       ),
     );
     if (ok == true) _sinkronkanSekarang(forceReset: true);
+  }
+
+  void _salin(String nilai) {
+    Clipboard.setData(ClipboardData(text: nilai));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Disalin')));
+  }
+
+  Widget _baris(String label, String nilai) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(8)),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(color: AppColors.sub, fontSize: 12)),
+            const SizedBox(height: 2),
+            SelectableText(nilai, style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+          ]),
+        ),
+        IconButton(onPressed: () => _salin(nilai), icon: const Icon(Icons.copy_outlined, size: 18), tooltip: 'Salin'),
+      ]),
+    );
+  }
+
+  Widget _langkah(int nomor, String teks) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(radius: 11, backgroundColor: AppColors.accent, child: Text('$nomor', style: const TextStyle(fontSize: 11, color: Colors.white))),
+        const SizedBox(width: 10),
+        Expanded(child: Text(teks, style: const TextStyle(fontSize: 13))),
+      ]),
+    );
   }
 
   Widget _riwayatList() {

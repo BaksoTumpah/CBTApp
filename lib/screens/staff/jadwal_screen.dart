@@ -32,6 +32,122 @@ class _JadwalScreenState extends State<JadwalScreen> {
     }
   }
 
+  Future<void> _tambahJadwal() async {
+    final bankRes = await Supa.client.from('bank_soal').select('id, judul, mapel_id').order('created_at', ascending: false);
+    final bankList = List<Map<String, dynamic>>.from(bankRes);
+    if (bankList.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Buat Bank Soal dan isi soalnya dulu sebelum membuat jadwal.')));
+      }
+      return;
+    }
+    final kelasRes = await Supa.client.from('kelas').select('id, nama').order('nama');
+    final kelasList = List<Map<String, dynamic>>.from(kelasRes);
+
+    final nama = TextEditingController();
+    final durasi = TextEditingController(text: '90');
+    final batasPelanggaran = TextEditingController(text: '3');
+    String bankId = bankList.first['id'] as String;
+    String? kelasId;
+    bool acakSoal = true;
+    DateTime mulai = DateTime.now();
+    DateTime selesai = DateTime.now().add(const Duration(hours: 1));
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Jadwal Ujian Baru'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama Ujian')),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: bankId,
+                decoration: const InputDecoration(labelText: 'Bank Soal'),
+                items: [for (final b in bankList) DropdownMenuItem(value: b['id'] as String, child: Text('${b['judul']}'))],
+                onChanged: (v) => setS(() => bankId = v ?? bankId),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                value: kelasId,
+                decoration: const InputDecoration(labelText: 'Kelas'),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('Semua Kelas')),
+                  for (final k in kelasList) DropdownMenuItem(value: k['id'] as String, child: Text('${k['nama']}')),
+                ],
+                onChanged: (v) => setS(() => kelasId = v),
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: durasi, decoration: const InputDecoration(labelText: 'Durasi (menit)'), keyboardType: TextInputType.number),
+              const SizedBox(height: 10),
+              TextField(controller: batasPelanggaran, decoration: const InputDecoration(labelText: 'Batas Jumlah Pelanggaran'), keyboardType: TextInputType.number),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Acak Urutan Soal'),
+                value: acakSoal,
+                onChanged: (v) => setS(() => acakSoal = v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mulai'),
+                subtitle: Text(mulai.toString()),
+                trailing: const Icon(Icons.edit_calendar_outlined),
+                onTap: () async {
+                  final d = await showDatePicker(context: ctx, initialDate: mulai, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 180)));
+                  if (d == null) return;
+                  final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(mulai));
+                  if (t == null) return;
+                  setS(() => mulai = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Selesai'),
+                subtitle: Text(selesai.toString()),
+                trailing: const Icon(Icons.edit_calendar_outlined),
+                onTap: () async {
+                  final d = await showDatePicker(context: ctx, initialDate: selesai, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 180)));
+                  if (d == null) return;
+                  final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(selesai));
+                  if (t == null) return;
+                  setS(() => selesai = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+                },
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || nama.text.trim().isEmpty) return;
+    if (!selesai.isAfter(mulai)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Waktu selesai harus setelah waktu mulai.')));
+      return;
+    }
+    final mapelId = bankList.firstWhere((b) => b['id'] == bankId)['mapel_id'];
+    try {
+      await Supa.client.from('jadwal_ujian').insert({
+        'nama': nama.text.trim(),
+        'bank_id': bankId,
+        'mapel_id': mapelId,
+        'kelas_id': kelasId,
+        'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
+        'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
+        'acak_soal': acakSoal,
+        'mulai': mulai.toIso8601String(),
+        'selesai': selesai.toIso8601String(),
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal ujian dibuat')));
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membuat jadwal: $e')));
+    }
+  }
+
   Future<void> _buatSusulan(String jadwalId) async {
     final siswaList = List<Map<String, dynamic>>.from(await Supa.client.rpc('daftar_siswa_kelas'));
     if (!mounted) return;
@@ -105,6 +221,9 @@ class _JadwalScreenState extends State<JadwalScreen> {
     return StaffScaffold(
       profil: widget.profil,
       title: 'Jadwal Ujian',
+      actions: [
+        IconButton(onPressed: _tambahJadwal, icon: const Icon(Icons.add), tooltip: 'Tambah Jadwal'),
+      ],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _err != null

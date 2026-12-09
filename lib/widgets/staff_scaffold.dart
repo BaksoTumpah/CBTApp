@@ -15,6 +15,7 @@ import '../screens/staff/token_screen.dart';
 import '../screens/staff/pengaturan_screen.dart';
 import '../screens/staff/pengguna_screen.dart';
 import 'about_dialog.dart';
+import 'app_logo.dart';
 
 class StaffScaffold extends StatelessWidget {
   final Profil profil;
@@ -71,7 +72,7 @@ class StaffDrawer extends StatelessWidget {
           children: [
             DrawerHeader(
               child: Row(children: [
-                const Icon(Icons.school_outlined, size: 32, color: AppColors.accent),
+                const AppLogo(size: 32),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('CBT SMANSA', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -81,10 +82,20 @@ class StaffDrawer extends StatelessWidget {
             ),
             item(Icons.dashboard_outlined, 'Dasbor', StaffHome(profil: profil)),
             item(Icons.quiz_outlined, 'Bank Soal', BankSoalScreen(profil: profil)),
-            item(Icons.event_note_outlined, 'Jadwal', JadwalScreen(profil: profil)),
-            item(Icons.visibility_outlined, 'Monitoring', MonitoringScreen(profil: profil)),
-            item(Icons.grading_outlined, 'Nilai', NilaiScreen(profil: profil)),
-            item(Icons.warning_amber_outlined, 'Rekap Pelanggaran', PelanggaranScreen(profil: profil)),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                leading: const Icon(Icons.assignment_outlined, size: 20),
+                title: const Text('Menu Ujian'),
+                childrenPadding: const EdgeInsets.only(left: 12),
+                children: [
+                  item(Icons.event_note_outlined, 'Jadwal', JadwalScreen(profil: profil)),
+                  item(Icons.visibility_outlined, 'Monitoring', MonitoringScreen(profil: profil)),
+                  item(Icons.grading_outlined, 'Nilai', NilaiScreen(profil: profil)),
+                  item(Icons.warning_amber_outlined, 'Rekap Pelanggaran', PelanggaranScreen(profil: profil)),
+                ],
+              ),
+            ),
             if (admin) item(Icons.class_outlined, 'Mata Pelajaran & Kelas', MapelKelasScreen(profil: profil)),
             if (admin) item(Icons.sync_outlined, 'Sinkronisasi SIAK', SiakScreen(profil: profil)),
             if (admin) item(Icons.vpn_key_outlined, 'Token Ujian', TokenScreen(profil: profil)),
@@ -96,7 +107,9 @@ class StaffDrawer extends StatelessWidget {
               title: const Text('Tentang Aplikasi'),
               onTap: () {
                 Navigator.pop(context);
-                tampilkanTentangAplikasi(context);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted) tampilkanTentangAplikasi(context);
+                });
               },
             ),
           ],
