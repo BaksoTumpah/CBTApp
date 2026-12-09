@@ -14,6 +14,7 @@ mkdir -p "$OUT/$D1" "$OUT/$D2" "$OUT/$D3" "$OUT/$D4"
 
 echo "==> Menyalin source code..."
 cp -r lib "$OUT/$D1/lib"
+cp -r assets "$OUT/$D1/assets"
 cp pubspec.yaml "$OUT/$D1/"
 [ -f pubspec.lock ] && cp pubspec.lock "$OUT/$D1/" || true
 cp analysis_options.yaml "$OUT/$D1/"
