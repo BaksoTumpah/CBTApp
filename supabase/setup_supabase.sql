@@ -98,9 +98,11 @@ create table if not exists jawaban (
   soal_id uuid not null references soal(id) on delete cascade,
   jawaban text,
   ragu boolean not null default false,
+  skor numeric, -- null = belum dinilai (khusus esai, menunggu koreksi guru)
   diperbarui timestamptz not null default now(),
   primary key (sesi_id, soal_id)
 );
+alter table jawaban add column if not exists skor numeric;
 
 create table if not exists pelanggaran (
   id uuid primary key default gen_random_uuid(),
@@ -181,17 +183,42 @@ begin
   return r;
 end; $$;
 
-create or replace function mulai_sesi_ujian(p_jadwal_id uuid)
+create or replace function jadwal_butuh_token(p_jadwal_id uuid)
+returns boolean language sql stable security definer set search_path = public, extensions as $$
+  select exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true);
+$$;
+
+create or replace function mulai_sesi_ujian(p_jadwal_id uuid, p_token text default null)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare v_sesi sesi_ujian; v_soal jsonb; v_jadwal jadwal_ujian; v_urutan text; v_susulan jadwal_susulan;
+declare
+  v_sesi sesi_ujian; v_soal jsonb; v_jadwal jadwal_ujian; v_urutan text;
+  v_susulan jadwal_susulan; v_kelas_siswa uuid; v_selesai_eff timestamptz;
 begin
   if peran_saya() <> 'siswa' then raise exception 'Hanya siswa'; end if;
   select * into v_jadwal from jadwal_ujian where id = p_jadwal_id;
   if v_jadwal is null then raise exception 'Jadwal tidak ditemukan'; end if;
+
+  v_selesai_eff := v_jadwal.selesai;
   if now() < v_jadwal.mulai or now() > v_jadwal.selesai then
     select * into v_susulan from jadwal_susulan where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
     if v_susulan is null or now() < v_susulan.mulai or now() > v_susulan.selesai then
       raise exception 'Ujian belum/sudah tidak aktif';
+    end if;
+    v_selesai_eff := v_susulan.selesai;
+  else
+    -- ujian jadwal reguler (bukan susulan): cek kecocokan kelas, kecuali jadwal untuk semua kelas
+    if v_jadwal.kelas_id is not null then
+      select kelas_id into v_kelas_siswa from profil where id = auth.uid();
+      if v_kelas_siswa is distinct from v_jadwal.kelas_id then
+        raise exception 'Jadwal ini bukan untuk kelas Anda';
+      end if;
+    end if;
+  end if;
+
+  if jadwal_butuh_token(p_jadwal_id) then
+    if p_token is null or trim(p_token) = '' then raise exception 'Token ujian wajib diisi'; end if;
+    if not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true and lower(kode) = lower(trim(p_token))) then
+      raise exception 'Token ujian salah';
     end if;
   end if;
 
@@ -217,7 +244,7 @@ begin
     'jadwal', jsonb_build_object(
       'id', v_jadwal.id, 'nama', v_jadwal.nama,
       'mapel', (select nama from mata_pelajaran where id = v_jadwal.mapel_id),
-      'durasi_menit', v_jadwal.durasi_menit, 'mulai', v_sesi.mulai, 'selesai', v_jadwal.selesai
+      'durasi_menit', v_jadwal.durasi_menit, 'mulai', v_sesi.mulai, 'selesai', v_selesai_eff
     ),
     'soal', v_soal,
     'urutan_soal', v_sesi.urutan_soal
@@ -238,12 +265,91 @@ begin
   end loop;
 end; $$;
 
+create or replace function hitung_nilai_sesi(p_sesi_id uuid)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare v_bank_id uuid; v_total_bobot numeric; v_ada_esai_pending boolean; v_skor numeric;
+begin
+  select j.bank_id into v_bank_id from sesi_ujian su join jadwal_ujian j on j.id = su.jadwal_id where su.id = p_sesi_id;
+  if v_bank_id is null then return; end if;
+
+  -- pastikan tiap soal di bank punya baris jawaban; yang tidak dijawab dihitung skor 0
+  insert into jawaban (sesi_id, soal_id, jawaban, skor, diperbarui)
+  select p_sesi_id, s.id, null, 0, now()
+  from soal s
+  where s.bank_id = v_bank_id
+    and not exists (select 1 from jawaban j where j.sesi_id = p_sesi_id and j.soal_id = s.id);
+
+  -- nilai otomatis untuk pilihan ganda & isian singkat (cocok persis dengan kunci, tanpa besar/kecil huruf dan spasi)
+  update jawaban j set skor = case
+      when trim(coalesce(s.kunci,'')) <> '' and lower(trim(coalesce(j.jawaban,''))) = lower(trim(s.kunci)) then s.bobot
+      else 0
+    end
+  from soal s
+  where s.id = j.soal_id and j.sesi_id = p_sesi_id and s.tipe in ('pilihan_ganda','isian_singkat');
+
+  select exists (
+    select 1 from jawaban j join soal s on s.id = j.soal_id
+    where j.sesi_id = p_sesi_id and s.tipe = 'esai' and j.skor is null
+  ) into v_ada_esai_pending;
+
+  select sum(bobot) into v_total_bobot from soal where bank_id = v_bank_id;
+
+  if v_ada_esai_pending or coalesce(v_total_bobot, 0) = 0 then
+    update sesi_ujian set nilai = null where id = p_sesi_id;
+  else
+    select sum(skor) into v_skor from jawaban where sesi_id = p_sesi_id;
+    update sesi_ujian set nilai = round(coalesce(v_skor, 0) / v_total_bobot * 100, 2) where id = p_sesi_id;
+  end if;
+end; $$;
+
+create or replace function nilai_esai(p_sesi_id uuid, p_soal_id uuid, p_skor numeric)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare v_bobot numeric; v_tipe text;
+begin
+  if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  select bobot, tipe into v_bobot, v_tipe from soal where id = p_soal_id;
+  if v_tipe is distinct from 'esai' then raise exception 'Soal ini bukan esai'; end if;
+  if p_skor < 0 or p_skor > v_bobot then raise exception 'Skor harus antara 0 dan %', v_bobot; end if;
+  insert into jawaban (sesi_id, soal_id, jawaban, skor, diperbarui)
+  values (p_sesi_id, p_soal_id, null, p_skor, now())
+  on conflict (sesi_id, soal_id) do update set skor = excluded.skor, diperbarui = excluded.diperbarui;
+  perform hitung_nilai_sesi(p_sesi_id);
+end; $$;
+
+create or replace function ambil_esai_untuk_koreksi(p_jadwal_id uuid)
+returns table (sesi_id uuid, siswa_id uuid, nama_siswa text, soal_id uuid, nomor int, teks text, kunci text, jawaban text, bobot numeric, skor numeric)
+language plpgsql stable security definer set search_path = public, extensions as $$
+begin
+  if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  return query
+  select su.id, su.siswa_id, p.nama, s.id, s.nomor, s.teks, s.kunci, j.jawaban, s.bobot, j.skor
+  from sesi_ujian su
+  join profil p on p.id = su.siswa_id
+  join soal s on s.bank_id = (select bank_id from jadwal_ujian where id = p_jadwal_id) and s.tipe = 'esai'
+  left join jawaban j on j.sesi_id = su.id and j.soal_id = s.id
+  where su.jadwal_id = p_jadwal_id
+  order by p.nama, s.nomor;
+end; $$;
+
 create or replace function selesaikan_sesi_ujian(p_sesi_id uuid)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
   update sesi_ujian set status = 'selesai', selesai = now()
   where id = p_sesi_id and siswa_id = auth.uid() and status = 'berlangsung';
 end; $$;
+
+create or replace function trg_hitung_nilai_sesi()
+returns trigger language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if new.status in ('selesai','didiskualifikasi') and (old.status is distinct from new.status) then
+    perform hitung_nilai_sesi(new.id);
+  end if;
+  return new;
+end; $$;
+
+drop trigger if exists trg_sesi_ujian_nilai on sesi_ujian;
+create trigger trg_sesi_ujian_nilai after update on sesi_ujian
+for each row execute function trg_hitung_nilai_sesi();
 
 create or replace function catat_pelanggaran(p_sesi_id uuid, p_jenis text, p_keterangan text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
@@ -347,9 +453,9 @@ language sql stable security definer set search_path = public, extensions as $$
 $$;
 
 create or replace function daftar_pengguna(p_q text default '')
-returns table (id uuid, nisn_nip text, nama text, peran text, kelas text)
+returns table (id uuid, nisn_nip text, nama text, peran text, kelas text, kelas_id uuid)
 language sql stable security definer set search_path = public, extensions as $$
-  select p.id, p.nisn_nip, p.nama, p.peran, k.nama
+  select p.id, p.nisn_nip, p.nama, p.peran, k.nama, p.kelas_id
   from profil p left join kelas k on k.id = p.kelas_id
   where peran_saya() = 'superadmin'
     and p.is_hidden = false
@@ -357,7 +463,7 @@ language sql stable security definer set search_path = public, extensions as $$
   order by p.nama;
 $$;
 
-create or replace function tambah_pengguna(p_nisn_nip text, p_nama text, p_peran text, p_password text)
+create or replace function tambah_pengguna(p_nisn_nip text, p_nama text, p_peran text, p_password text, p_kelas_id uuid default null)
 returns uuid language plpgsql security definer set search_path = public, extensions as $$
 declare v_id uuid;
 begin
@@ -368,8 +474,20 @@ begin
   values (v_id, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
     p_nisn_nip || '@cbtsmansa.local', crypt(p_password, gen_salt('bf')), now(), now(), now(),
     '{"provider":"email","providers":["email"]}', '{}', '', '', '', '');
-  insert into profil (id, nisn_nip, nama, peran) values (v_id, p_nisn_nip, p_nama, p_peran);
+  insert into profil (id, nisn_nip, nama, peran, kelas_id) values (v_id, p_nisn_nip, p_nama, p_peran, case when p_peran = 'siswa' then p_kelas_id else null end);
   return v_id;
+end; $$;
+
+create or replace function ubah_pengguna(p_user_id uuid, p_nama text, p_peran text, p_kelas_id uuid default null)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
+  if exists (select 1 from profil where id = p_user_id and is_hidden) then
+    raise exception 'Akun ini dilindungi dan tidak dapat diubah';
+  end if;
+  if p_peran not in ('siswa','guru','admin') then raise exception 'Peran tidak valid'; end if;
+  update profil set nama = p_nama, peran = p_peran, kelas_id = case when p_peran = 'siswa' then p_kelas_id else null end
+  where id = p_user_id;
 end; $$;
 
 create or replace function reset_password_pengguna(p_user_id uuid, p_password_baru text)

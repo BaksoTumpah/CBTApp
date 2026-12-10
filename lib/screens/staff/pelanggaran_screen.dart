@@ -93,16 +93,16 @@ class _RekapTabState extends State<_RekapTab> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('${r['nama']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text('NIS ${r['nis']} · ${r['kelas']}', style: Theme.of(context).textTheme.bodySmall),
+                    Text('NISN/NIP ${r['nisn_nip']} · ${r['kelas'] ?? '-'}', style: Theme.of(context).textTheme.bodySmall),
                   ]),
                 ),
                 Column(children: [
-                  Text('${r['pelanggaran']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.warn)),
+                  Text('${r['jumlah_pelanggaran']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.warn)),
                   const Text('Pelanggaran', style: TextStyle(fontSize: 11)),
                 ]),
                 const SizedBox(width: 16),
                 Column(children: [
-                  Text('${r['diskualifikasi']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.bad)),
+                  Text('${r['didiskualifikasi']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.bad)),
                   const Text('Diskualifikasi', style: TextStyle(fontSize: 11)),
                 ]),
               ]),
@@ -216,7 +216,7 @@ class _LogTabState extends State<_LogTab> {
                               ]),
                               const SizedBox(height: 6),
                               Text('${r['nama']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                              Text('NIS ${r['nis']} · ${r['kelas']}', style: Theme.of(context).textTheme.bodySmall),
+                              Text('NISN/NIP ${r['nisn_nip']} · ${r['kelas'] ?? '-'}', style: Theme.of(context).textTheme.bodySmall),
                               const SizedBox(height: 4),
                               Text('${r['mapel']} · ${r['ujian']}', style: Theme.of(context).textTheme.bodySmall),
                             ]),

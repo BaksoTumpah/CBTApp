@@ -49,7 +49,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
     final batasPelanggaran = TextEditingController(text: '3');
     String bankId = bankList.first['id'] as String;
     String? kelasId;
-    bool acakSoal = true;
     DateTime mulai = DateTime.now();
     DateTime selesai = DateTime.now().add(const Duration(hours: 1));
 
@@ -82,12 +81,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
               TextField(controller: durasi, decoration: const InputDecoration(labelText: 'Durasi (menit)'), keyboardType: TextInputType.number),
               const SizedBox(height: 10),
               TextField(controller: batasPelanggaran, decoration: const InputDecoration(labelText: 'Batas Jumlah Pelanggaran'), keyboardType: TextInputType.number),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Acak Urutan Soal'),
-                value: acakSoal,
-                onChanged: (v) => setS(() => acakSoal = v),
-              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Mulai'),
@@ -137,7 +130,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
         'kelas_id': kelasId,
         'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
         'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
-        'acak_soal': acakSoal,
         'mulai': mulai.toIso8601String(),
         'selesai': selesai.toIso8601String(),
       });

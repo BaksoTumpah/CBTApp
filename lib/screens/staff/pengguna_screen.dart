@@ -36,33 +36,50 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
   }
 
   Future<void> _tambahPengguna() async {
+    final kelasRes = await Supa.client.from('kelas').select('id, nama').order('nama');
+    final kelasList = List<Map<String, dynamic>>.from(kelasRes);
     final nisn = TextEditingController();
     final nama = TextEditingController();
     String peran = 'siswa';
+    String? kelasId;
     final pass = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
           title: const Text('Tambah Pengguna'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: nisn, decoration: const InputDecoration(labelText: 'NISN / NIP')),
-            const SizedBox(height: 8),
-            TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama')),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              value: peran,
-              decoration: const InputDecoration(labelText: 'Peran'),
-              items: const [
-                DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
-                DropdownMenuItem(value: 'guru', child: Text('Guru')),
-                DropdownMenuItem(value: 'admin', child: Text('Admin')),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: nisn, decoration: const InputDecoration(labelText: 'NISN / NIP')),
+              const SizedBox(height: 8),
+              TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama')),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: peran,
+                decoration: const InputDecoration(labelText: 'Peran'),
+                items: const [
+                  DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
+                  DropdownMenuItem(value: 'guru', child: Text('Guru')),
+                  DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                ],
+                onChanged: (v) => setS(() => peran = v ?? 'siswa'),
+              ),
+              if (peran == 'siswa') ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String?>(
+                  value: kelasId,
+                  decoration: const InputDecoration(labelText: 'Kelas (opsional)'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Belum ditentukan')),
+                    for (final k in kelasList) DropdownMenuItem(value: k['id'] as String, child: Text('${k['nama']}')),
+                  ],
+                  onChanged: (v) => setS(() => kelasId = v),
+                ),
               ],
-              onChanged: (v) => setS(() => peran = v ?? 'siswa'),
-            ),
-            const SizedBox(height: 8),
-            TextField(controller: pass, decoration: const InputDecoration(labelText: 'Password awal'), obscureText: true),
-          ]),
+              const SizedBox(height: 8),
+              TextField(controller: pass, decoration: const InputDecoration(labelText: 'Password awal'), obscureText: true),
+            ]),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
             ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
@@ -77,10 +94,71 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
         'p_nama': nama.text.trim(),
         'p_peran': peran,
         'p_password': pass.text,
+        'p_kelas_id': peran == 'siswa' ? kelasId : null,
       });
       _muat();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menambah pengguna: $e')));
+    }
+  }
+
+  Future<void> _ubahPengguna(Map<String, dynamic> row) async {
+    final kelasRes = await Supa.client.from('kelas').select('id, nama').order('nama');
+    final kelasList = List<Map<String, dynamic>>.from(kelasRes);
+    final nama = TextEditingController(text: '${row['nama']}');
+    String peran = row['peran'] as String;
+    String? kelasId = row['kelas_id'] as String?;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Ubah Pengguna'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama')),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: peran,
+                decoration: const InputDecoration(labelText: 'Peran'),
+                items: const [
+                  DropdownMenuItem(value: 'siswa', child: Text('Siswa')),
+                  DropdownMenuItem(value: 'guru', child: Text('Guru')),
+                  DropdownMenuItem(value: 'admin', child: Text('Admin')),
+                ],
+                onChanged: (v) => setS(() => peran = v ?? peran),
+              ),
+              if (peran == 'siswa') ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String?>(
+                  value: kelasId,
+                  decoration: const InputDecoration(labelText: 'Kelas (opsional)'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Belum ditentukan')),
+                    for (final k in kelasList) DropdownMenuItem(value: k['id'] as String, child: Text('${k['nama']}')),
+                  ],
+                  onChanged: (v) => setS(() => kelasId = v),
+                ),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await Supa.client.rpc('ubah_pengguna', params: {
+        'p_user_id': row['id'],
+        'p_nama': nama.text.trim(),
+        'p_peran': peran,
+        'p_kelas_id': peran == 'siswa' ? kelasId : null,
+      });
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal mengubah: $e')));
     }
   }
 
@@ -159,9 +237,10 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
                                 Expanded(
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                     Text('${r['nama']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    Text('${r['nisn_nip']} · ${r['peran']}', style: Theme.of(context).textTheme.bodySmall),
+                                    Text('${r['nisn_nip']} · ${r['peran']}${r['kelas'] != null ? ' · ${r['kelas']}' : ''}', style: Theme.of(context).textTheme.bodySmall),
                                   ]),
                                 ),
+                                IconButton(onPressed: () => _ubahPengguna(r), icon: const Icon(Icons.edit_outlined), tooltip: 'Ubah'),
                                 IconButton(onPressed: () => _editPassword(r), icon: const Icon(Icons.key_outlined), tooltip: 'Ganti password'),
                                 IconButton(onPressed: () => _hapus(r), icon: const Icon(Icons.delete_outline, color: AppColors.bad), tooltip: 'Hapus'),
                               ]),

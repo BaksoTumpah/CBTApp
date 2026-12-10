@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../models.dart';
@@ -12,7 +13,8 @@ import 'keamanan/persyaratan_ujian_screen.dart';
 class WaitingRoomScreen extends StatefulWidget {
   final Profil profil;
   final String? jadwalId;
-  const WaitingRoomScreen({super.key, required this.profil, this.jadwalId});
+  final String? token;
+  const WaitingRoomScreen({super.key, required this.profil, this.jadwalId, this.token});
   @override
   State<WaitingRoomScreen> createState() => _WaitingRoomScreenState();
 }
@@ -22,15 +24,39 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   int _sisa = 0;
   bool _mengunduh = false;
   String? _err;
+  bool _errToken = false;
+  late String? _token;
 
   @override
   void initState() {
     super.initState();
+    _token = widget.token;
     if (widget.jadwalId == null) return; // hanya lihat jadwal, lewati antrean
     _wr = WaitingRoom(lo: Cfg.waitingRoomMinSec, hi: Cfg.waitingRoomMaxSec);
     _sisa = _wr.totalDetik;
     _wr.sisaDetik.listen((v) => setState(() => _sisa = v));
     _wr.start(_unduhSoal);
+  }
+
+  Future<void> _cobaLagi() async {
+    if (_errToken) {
+      final ctrl = TextEditingController();
+      final t = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Masukkan Token Ujian'),
+          content: TextField(controller: ctrl, autofocus: true, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Kode token dari pengawas')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Lanjut')),
+          ],
+        ),
+      );
+      if (t == null) return;
+      _token = t;
+    }
+    _unduhSoal();
   }
 
   @override
@@ -42,7 +68,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   Future<void> _unduhSoal() async {
     setState(() => _mengunduh = true);
     try {
-      final r = await Supa.client.rpc('mulai_sesi_ujian', params: {'p_jadwal_id': widget.jadwalId});
+      final r = await Supa.client.rpc('mulai_sesi_ujian', params: {'p_jadwal_id': widget.jadwalId, 'p_token': _token});
       final sesiId = r['sesi_id'] as String;
       final jadwal = Map<String, dynamic>.from(r['jadwal']);
       final soalMentah = List<Map<String, dynamic>>.from(r['soal'].map((e) => Map<String, dynamic>.from(e)));
@@ -68,6 +94,12 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => PersyaratanUjianScreen(tujuan: () => ExamScreen(sesiId: sesiId, profil: widget.profil)),
       ));
+    } on PostgrestException catch (e) {
+      setState(() {
+        _mengunduh = false;
+        _err = e.message;
+        _errToken = e.message.toLowerCase().contains('token');
+      });
     } catch (e) {
       setState(() {
         _mengunduh = false;
@@ -101,7 +133,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
                   const SizedBox(height: 14),
                   Text(_err!, textAlign: TextAlign.center),
                   const SizedBox(height: 16),
-                  ElevatedButton(onPressed: _unduhSoal, child: const Text('Coba Lagi')),
+                  ElevatedButton(onPressed: _cobaLagi, child: Text(_errToken ? 'Masukkan Token Lagi' : 'Coba Lagi')),
                 ] else ...[
                   const Icon(Icons.hourglass_top_rounded, size: 40, color: AppColors.accent),
                   const SizedBox(height: 18),

@@ -89,7 +89,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                         Chip(label: Text(_urutan == 'urut' ? 'Sesuai urutan' : 'Acak'), backgroundColor: AppColors.accent.withValues(alpha: 0.08)),
                       ]),
                       const SizedBox(height: 6),
-                      const Text('Berlaku untuk semua mata pelajaran dan kelas, menggantikan pilihan acak soal pada tiap jadwal.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+                      const Text('Berlaku untuk semua jadwal ujian, semua mata pelajaran dan kelas.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         value: _urutan,

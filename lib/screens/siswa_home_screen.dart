@@ -31,17 +31,27 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
       final sekarang = DateTime.now();
       final now = sekarang.toIso8601String();
       final nanti = sekarang.add(const Duration(hours: 2)).toIso8601String();
+      final kelasId = widget.profil.kelas;
+      final filterKelas = kelasId != null ? 'kelas_id.is.null,kelas_id.eq.$kelasId' : 'kelas_id.is.null';
       final aktif = await Supa.client
           .from('jadwal_ujian')
           .select('id, nama, durasi_menit, mulai, selesai, mata_pelajaran(nama)')
           .lte('mulai', now)
           .gte('selesai', now)
+          .or(filterKelas)
           .order('mulai');
+      final susulan = await Supa.client
+          .from('jadwal_susulan')
+          .select('selesai, jadwal_ujian(id, nama, durasi_menit, mata_pelajaran(nama))')
+          .eq('siswa_id', widget.profil.id)
+          .lte('mulai', now)
+          .gte('selesai', now);
       final segera = await Supa.client
           .from('jadwal_ujian')
           .select('id, nama, mulai, mata_pelajaran(nama)')
           .gt('mulai', now)
           .lte('mulai', nanti)
+          .or(filterKelas)
           .order('mulai');
       final riwayat = await Supa.client
           .from('sesi_ujian')
@@ -49,8 +59,15 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
           .eq('siswa_id', widget.profil.id)
           .order('mulai', ascending: false)
           .limit(20);
+      final aktifList = List<Map<String, dynamic>>.from(aktif);
+      final idSudahAda = aktifList.map((e) => e['id']).toSet();
+      for (final s in List<Map<String, dynamic>>.from(susulan)) {
+        final j = s['jadwal_ujian'] as Map<String, dynamic>?;
+        if (j == null || idSudahAda.contains(j['id'])) continue;
+        aktifList.add({...j, 'selesai': s['selesai'], 'susulan': true});
+      }
       setState(() {
-        _aktif = List<Map<String, dynamic>>.from(aktif);
+        _aktif = aktifList;
         _segera = List<Map<String, dynamic>>.from(segera);
         _riwayat = List<Map<String, dynamic>>.from(riwayat);
         _loading = false;
@@ -58,6 +75,46 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
     } catch (_) {
       setState(() => _loading = false);
     }
+  }
+
+  Future<String?> _mintaToken() async {
+    final ctrl = TextEditingController();
+    if (!mounted) return null;
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Masukkan Token Ujian'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Kode token dari pengawas'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Lanjut')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _mulaiUjian(String jadwalId) async {
+    String? token;
+    try {
+      final butuh = await Supa.client.rpc('jadwal_butuh_token', params: {'p_jadwal_id': jadwalId});
+      if (butuh == true) {
+        token = await _mintaToken();
+        if (token == null) return;
+      }
+    } catch (_) {
+      // Kalau pengecekan gagal (mis. jaringan sempat putus), tetap lanjut;
+      // mulai_sesi_ujian akan menolak sendiri kalau token memang wajib.
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => WaitingRoomScreen(profil: widget.profil, jadwalId: jadwalId, token: token),
+    ));
   }
 
   @override
@@ -107,10 +164,16 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
                   ..._aktif.map((j) => Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          title: Text('${j['nama']}'),
+                          title: Row(children: [
+                            Flexible(child: Text('${j['nama']}')),
+                            if (j['susulan'] == true) ...[
+                              const SizedBox(width: 6),
+                              const Chip(label: Text('Susulan', style: TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                            ],
+                          ]),
                           subtitle: Text('${j['mata_pelajaran']?['nama'] ?? '-'} · ${j['durasi_menit']} menit'),
                           trailing: ElevatedButton(
-                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => WaitingRoomScreen(profil: widget.profil, jadwalId: j['id'] as String))),
+                            onPressed: () => _mulaiUjian(j['id'] as String),
                             child: const Text('Mulai'),
                           ),
                         ),

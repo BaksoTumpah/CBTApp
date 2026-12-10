@@ -86,7 +86,7 @@ class StaffDrawer extends StatelessWidget {
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 leading: const Icon(Icons.assignment_outlined, size: 20),
-                title: const Text('Menu Ujian'),
+                title: const Text('Ujian'),
                 childrenPadding: const EdgeInsets.only(left: 12),
                 children: [
                   item(Icons.event_note_outlined, 'Jadwal', JadwalScreen(profil: profil)),

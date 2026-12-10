@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme.dart';
 import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
@@ -11,9 +12,56 @@ class MapelKelasScreen extends StatefulWidget {
 }
 
 class _MapelKelasScreenState extends State<MapelKelasScreen> {
+  int _tab = 0;
+  final _mapelKey = GlobalKey<_MapelTabState>();
+  final _kelasKey = GlobalKey<_KelasTabState>();
+
+  @override
+  Widget build(BuildContext context) {
+    return StaffScaffold(
+      profil: widget.profil,
+      title: 'Mata Pelajaran & Kelas',
+      actions: [
+        IconButton(
+          tooltip: _tab == 0 ? 'Tambah Mata Pelajaran' : 'Tambah Kelas',
+          onPressed: () => _tab == 0 ? _mapelKey.currentState?.tambah() : _kelasKey.currentState?.tambah(),
+          icon: const Icon(Icons.add),
+        ),
+      ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 0, label: Text('Mata Pelajaran')),
+                ButtonSegment(value: 1, label: Text('Kelas')),
+              ],
+              selected: {_tab},
+              onSelectionChanged: (s) => setState(() => _tab = s.first),
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: _tab,
+              children: [_MapelTab(key: _mapelKey), _KelasTab(key: _kelasKey)],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MapelTab extends StatefulWidget {
+  const _MapelTab({super.key});
+  @override
+  State<_MapelTab> createState() => _MapelTabState();
+}
+
+class _MapelTabState extends State<_MapelTab> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
-  String? _err;
 
   @override
   void initState() {
@@ -22,46 +70,189 @@ class _MapelKelasScreenState extends State<MapelKelasScreen> {
   }
 
   Future<void> _muat() async {
-    setState(() { _loading = true; _err = null; });
+    setState(() => _loading = true);
     try {
-      final r = await Supa.client.from('mata_pelajaran').select().order('created_at', ascending: false);
+      final r = await Supa.client.from('mata_pelajaran').select().order('nama');
       setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
-    } catch (e) {
-      setState(() { _err = 'Gagal memuat data.'; _loading = false; });
+    } catch (_) {
+      setState(() => _loading = false);
     }
+  }
+
+  Future<void> tambah({Map<String, dynamic>? data}) async {
+    final nama = TextEditingController(text: data?['nama'] ?? '');
+    final kode = TextEditingController(text: data?['kode'] ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(data == null ? 'Mata Pelajaran Baru' : 'Ubah Mata Pelajaran'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama Mata Pelajaran')),
+          const SizedBox(height: 10),
+          TextField(controller: kode, decoration: const InputDecoration(labelText: 'Kode (opsional)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    if (ok != true || nama.text.trim().isEmpty) return;
+    try {
+      if (data == null) {
+        await Supa.client.from('mata_pelajaran').insert({'nama': nama.text.trim(), 'kode': kode.text.trim().isEmpty ? null : kode.text.trim()});
+      } else {
+        await Supa.client.from('mata_pelajaran').update({'nama': nama.text.trim(), 'kode': kode.text.trim().isEmpty ? null : kode.text.trim()}).eq('id', data['id']);
+      }
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
+    }
+  }
+
+  Future<void> _hapus(String id, String nama) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus "$nama"?'),
+        content: const Text('Bank soal dan jadwal yang memakai mata pelajaran ini tidak akan terhapus, hanya tautannya yang dikosongkan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.bad), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await Supa.client.from('mata_pelajaran').delete().eq('id', id);
+    _muat();
   }
 
   @override
   Widget build(BuildContext context) {
-    return StaffScaffold(
-      profil: widget.profil,
-      title: 'Mata Pelajaran & Kelas',
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _err != null
-              ? Center(child: Text(_err!))
-              : RefreshIndicator(
-                  onRefresh: _muat,
-                  child: _rows.isEmpty
-                      ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rows.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = _rows[i];
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [for (final c in ['nama', 'kode']) Text('${r[c] ?? "-"}')],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_rows.isEmpty) return const Center(child: Text('Belum ada mata pelajaran. Tekan + untuk menambah.'));
+    return RefreshIndicator(
+      onRefresh: _muat,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(14),
+        itemCount: _rows.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (_, i) {
+          final r = _rows[i];
+          return Card(
+            child: ListTile(
+              title: Text('${r['nama']}'),
+              subtitle: r['kode'] != null ? Text('${r['kode']}') : null,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(onPressed: () => tambah(data: r), icon: const Icon(Icons.edit_outlined, size: 20)),
+                IconButton(onPressed: () => _hapus(r['id'] as String, '${r['nama']}'), icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.bad)),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _KelasTab extends StatefulWidget {
+  const _KelasTab({super.key});
+  @override
+  State<_KelasTab> createState() => _KelasTabState();
+}
+
+class _KelasTabState extends State<_KelasTab> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  Future<void> _muat() async {
+    setState(() => _loading = true);
+    try {
+      final r = await Supa.client.from('kelas').select().order('nama');
+      setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
+    } catch (_) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> tambah({Map<String, dynamic>? data}) async {
+    final nama = TextEditingController(text: data?['nama'] ?? '');
+    final tingkat = TextEditingController(text: data?['tingkat'] ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(data == null ? 'Kelas Baru' : 'Ubah Kelas'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: nama, decoration: const InputDecoration(labelText: 'Nama Kelas (mis. XII IPA 1)')),
+          const SizedBox(height: 10),
+          TextField(controller: tingkat, decoration: const InputDecoration(labelText: 'Tingkat (opsional, mis. XII)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    if (ok != true || nama.text.trim().isEmpty) return;
+    try {
+      if (data == null) {
+        await Supa.client.from('kelas').insert({'nama': nama.text.trim(), 'tingkat': tingkat.text.trim().isEmpty ? null : tingkat.text.trim()});
+      } else {
+        await Supa.client.from('kelas').update({'nama': nama.text.trim(), 'tingkat': tingkat.text.trim().isEmpty ? null : tingkat.text.trim()}).eq('id', data['id']);
+      }
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
+    }
+  }
+
+  Future<void> _hapus(String id, String nama) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus "$nama"?'),
+        content: const Text('Siswa dan jadwal yang memakai kelas ini tidak akan terhapus, hanya tautannya yang dikosongkan (siswa jadi tanpa kelas, jadwal jadi untuk semua kelas).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.bad), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await Supa.client.from('kelas').delete().eq('id', id);
+    _muat();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_rows.isEmpty) return const Center(child: Text('Belum ada kelas. Tekan + untuk menambah.\n(Kelas juga otomatis dibuat lewat Sinkronisasi SIAK.)', textAlign: TextAlign.center));
+    return RefreshIndicator(
+      onRefresh: _muat,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(14),
+        itemCount: _rows.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        itemBuilder: (_, i) {
+          final r = _rows[i];
+          return Card(
+            child: ListTile(
+              title: Text('${r['nama']}'),
+              subtitle: r['tingkat'] != null ? Text('Tingkat ${r['tingkat']}') : null,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(onPressed: () => tambah(data: r), icon: const Icon(Icons.edit_outlined, size: 20)),
+                IconButton(onPressed: () => _hapus(r['id'] as String, '${r['nama']}'), icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.bad)),
+              ]),
+            ),
+          );
+        },
+      ),
     );
   }
 }
