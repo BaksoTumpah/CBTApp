@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import '../../theme.dart';
 import '../../models.dart';
 import '../../db/local_db.dart';
@@ -20,7 +22,7 @@ class ExamScreen extends StatefulWidget {
   State<ExamScreen> createState() => _ExamScreenState();
 }
 
-class _ExamScreenState extends State<ExamScreen> {
+class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
   List<Soal> _soal = [];
   Map<String, Map<String, Object?>> _jawaban = {};
   int _cur = 0;
@@ -41,13 +43,31 @@ class _ExamScreenState extends State<ExamScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _conn = ConnectivityService()..start();
     _conn.onChange.listen((o) => setState(() => _online = o));
     _sync = SyncService(sesiId: widget.sesiId, connectivity: _conn)..start();
     _muat();
     _periksaIntegritas();
-    _fokusSub = KeamananService.perubahanFokus.listen(_saatFokusBerubah);
+    // Android: deteksi kehilangan fokus granular (overlay/aplikasi lain) via kanal native.
+    // Platform lain (Windows/macOS/iOS/Linux): tidak ada modul native setara, jadi dipakai
+    // fallback siklus-hidup Flutter di didChangeAppLifecycleState di bawah supaya tetap ada
+    // deteksi dasar saat siswa berpindah aplikasi/jendela selama ujian.
+    if (Platform.isAndroid) {
+      _fokusSub = KeamananService.perubahanFokus.listen(_saatFokusBerubah);
+    }
     _pemeriksaBerkala = Timer.periodic(const Duration(seconds: 15), (_) => _periksaIntegritas());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (Platform.isAndroid) return; // sudah ditangani kanal native yang lebih akurat
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
+      _saatFokusBerubah(false);
+    } else if (state == AppLifecycleState.resumed) {
+      _saatFokusBerubah(true);
+    }
   }
 
   void _saatFokusBerubah(bool adaFokus) {
@@ -170,6 +190,8 @@ class _ExamScreenState extends State<ExamScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _ticker?.cancel();
     _fokusSub?.cancel();
     _pemeriksaBerkala?.cancel();
