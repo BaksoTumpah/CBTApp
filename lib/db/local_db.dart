@@ -19,12 +19,13 @@ class LocalDb {
     _db = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, v) async {
           await db.execute('''
             CREATE TABLE jadwal_cache (
               id TEXT PRIMARY KEY, sesi_id TEXT, nama TEXT, mapel TEXT,
-              durasi_menit INTEGER, mulai TEXT, selesai TEXT, diunduh_pada TEXT
+              durasi_menit INTEGER, mulai TEXT, selesai TEXT, diunduh_pada TEXT,
+              batas_pelanggaran INTEGER
             )''');
           await db.execute('''
             CREATE TABLE soal_cache (
@@ -39,6 +40,11 @@ class LocalDb {
               PRIMARY KEY (sesi_id, soal_id)
             )''');
           await db.execute('CREATE INDEX idx_jawaban_sync ON jawaban_lokal (sesi_id, synced)');
+        },
+        onUpgrade: (db, oldV, newV) async {
+          if (oldV < 2) {
+            await db.execute('ALTER TABLE jadwal_cache ADD COLUMN batas_pelanggaran INTEGER');
+          }
         },
       ),
     );
@@ -61,6 +67,7 @@ class LocalDb {
         'mulai': jadwal['mulai'],
         'selesai': jadwal['selesai'],
         'diunduh_pada': DateTime.now().toIso8601String(),
+        'batas_pelanggaran': jadwal['batas_pelanggaran'],
       }, conflictAlgorithm: ConflictAlgorithm.replace);
       for (final s in soalList) {
         await txn.insert('soal_cache', {

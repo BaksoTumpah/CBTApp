@@ -35,6 +35,8 @@ class _ExamScreenState extends State<ExamScreen> {
   StreamSubscription<bool>? _fokusSub;
   int _jumlahKehilanganFokus = 0;
   Timer? _pemeriksaBerkala;
+  int? _batasPelanggaran;
+  int _jumlahPelanggaranServer = 0;
 
   @override
   void initState() {
@@ -65,6 +67,14 @@ class _ExamScreenState extends State<ExamScreen> {
         'p_jenis': jenis,
         'p_keterangan': keterangan,
       });
+      await _muatHitunganPelanggaran();
+    } catch (_) {}
+  }
+
+  Future<void> _muatHitunganPelanggaran() async {
+    try {
+      final r = await Supa.client.from('pelanggaran').select('id').eq('sesi_id', widget.sesiId);
+      if (mounted) setState(() => _jumlahPelanggaranServer = (r as List).length);
     } catch (_) {}
   }
 
@@ -110,6 +120,8 @@ class _ExamScreenState extends State<ExamScreen> {
             }))
         .toList();
     _durasiDetik = ((jadwal?['durasi_menit'] as int?) ?? 90) * 60;
+    _batasPelanggaran = jadwal?['batas_pelanggaran'] as int?;
+    _muatHitunganPelanggaran();
     _mulaiLokal = DateTime.now();
     _sisaDetik = _durasiDetik!;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -124,9 +136,10 @@ class _ExamScreenState extends State<ExamScreen> {
     });
   }
 
-  Future<void> _jawab(String soalId, String val, {bool ragu = false}) async {
-    await LocalDb.simpanJawaban(widget.sesiId, soalId, val, ragu: ragu);
-    setState(() => _jawaban[soalId] = {'jawaban': val, 'ragu': ragu ? 1 : 0});
+  Future<void> _jawab(String soalId, String val, {bool? ragu}) async {
+    final raguFinal = ragu ?? ((_jawaban[soalId]?['ragu'] as int? ?? 0) == 1);
+    await LocalDb.simpanJawaban(widget.sesiId, soalId, val, ragu: raguFinal);
+    setState(() => _jawaban[soalId] = {'jawaban': val, 'ragu': raguFinal ? 1 : 0});
   }
 
   Future<void> _selesai({bool auto = false}) async {
@@ -201,6 +214,18 @@ class _ExamScreenState extends State<ExamScreen> {
                 ],
               ),
             ),
+            if (_batasPelanggaran != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                child: Text(
+                  'Pelanggaran: $_jumlahPelanggaranServer dari maksimal $_batasPelanggaran',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: _jumlahPelanggaranServer > 0 ? AppColors.warn : AppColors.sub,
+                  ),
+                ),
+              ),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
@@ -208,16 +233,29 @@ class _ExamScreenState extends State<ExamScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(s.teks, style: Theme.of(context).textTheme.bodyMedium),
-                    const SizedBox(height: 14),
-                    if (s.tipe == 'pilihan_ganda')
-                      ...s.opsi.map((o) => _opsi(o['kode']!, o['teks']!, cur == o['kode'], () => _jawab(s.id, o['kode']!)))
-                    else
-                      KolomInputAman(
-                        key: ValueKey(s.id),
-                        nilaiAwal: cur,
-                        maxBaris: s.tipe == 'esai' ? 8 : 1,
-                        onBerubah: (v) => _jawab(s.id, v),
+                    if (s.gambarUrl != null && s.gambarUrl!.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          s.gambarUrl!,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (c, child, prog) => prog == null ? child : const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
+                          errorBuilder: (c, e, st) => const Padding(padding: EdgeInsets.all(12), child: Text('Gagal memuat gambar.', style: TextStyle(color: AppColors.sub))),
+                        ),
                       ),
+                    ],
+                    const SizedBox(height: 14),
+                    _isiJawaban(s, cur),
+                    const SizedBox(height: 10),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: (_jawaban[s.id]?['ragu'] as int? ?? 0) == 1,
+                      onChanged: (v) => _jawab(s.id, cur, ragu: v ?? false),
+                      title: const Text('Tandai ragu-ragu', style: TextStyle(fontSize: 13)),
+                    ),
                   ],
                 ),
               ),
@@ -247,7 +285,83 @@ class _ExamScreenState extends State<ExamScreen> {
     );
   }
 
-  Widget _opsi(String kode, String teks, bool sel, VoidCallback onTap) {
+  Widget _isiJawaban(Soal s, String cur) {
+    switch (s.tipe) {
+      case 'pilihan_ganda':
+        return Column(children: s.opsi.map((o) => _opsi(o['kode']!, o['teks']!, cur == o['kode'], () => _jawab(s.id, o['kode']!))).toList());
+      case 'pilihan_ganda_kompleks':
+        final dipilih = cur.split(',').map((e) => e.trim().toUpperCase()).where((e) => e.isNotEmpty).toSet();
+        return Column(children: [
+          const Align(alignment: Alignment.centerLeft, child: Text('Boleh memilih lebih dari satu jawaban.', style: TextStyle(fontSize: 12, color: AppColors.sub))),
+          const SizedBox(height: 6),
+          ...s.opsi.map((o) {
+            final kode = o['kode']!;
+            final sel = dipilih.contains(kode);
+            return _opsi(kode, o['teks']!, sel, () {
+              final baru = {...dipilih};
+              sel ? baru.remove(kode) : baru.add(kode);
+              final urut = baru.toList()..sort();
+              _jawab(s.id, urut.join(','));
+            }, kotak: true);
+          }),
+        ]);
+      case 'benar_salah':
+        return Row(children: [
+          Expanded(child: _opsi('B', 'Benar', cur.toLowerCase() == 'benar', () => _jawab(s.id, 'benar'))),
+          const SizedBox(width: 8),
+          Expanded(child: _opsi('S', 'Salah', cur.toLowerCase() == 'salah', () => _jawab(s.id, 'salah'))),
+        ]);
+      case 'menjodohkan':
+        Map<String, String> pasangan = {};
+        if (cur.isNotEmpty) {
+          try {
+            pasangan = Map<String, String>.from(jsonDecode(cur) as Map);
+          } catch (_) {}
+        }
+        final kanan = s.opsiKanan;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: s.opsiKiri.map((kiri) {
+            final kodeKiri = kiri['kode']!;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 3, child: Padding(padding: const EdgeInsets.only(top: 12), child: Text(kiri['teks']!))),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: DropdownButtonFormField<String>(
+                    value: pasangan[kodeKiri],
+                    isExpanded: true,
+                    decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                    hint: const Text('Pilih'),
+                    items: [for (final k in kanan) DropdownMenuItem(value: k['kode'], child: Text('${k['kode']}. ${k['teks']}', overflow: TextOverflow.ellipsis))],
+                    onChanged: (v) {
+                      final baru = {...pasangan};
+                      if (v == null) {
+                        baru.remove(kodeKiri);
+                      } else {
+                        baru[kodeKiri] = v;
+                      }
+                      _jawab(s.id, jsonEncode(baru));
+                    },
+                  ),
+                ),
+              ]),
+            );
+          }).toList(),
+        );
+      default: // isian_singkat, esai
+        return KolomInputAman(
+          key: ValueKey(s.id),
+          nilaiAwal: cur,
+          maxBaris: s.tipe == 'esai' ? 8 : 1,
+          onBerubah: (v) => _jawab(s.id, v),
+        );
+    }
+  }
+
+  Widget _opsi(String kode, String teks, bool sel, VoidCallback onTap, {bool kotak = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: InkWell(
@@ -261,7 +375,10 @@ class _ExamScreenState extends State<ExamScreen> {
             color: sel ? AppColors.accent.withValues(alpha: 0.06) : null,
           ),
           child: Row(children: [
-            CircleAvatar(radius: 14, backgroundColor: sel ? AppColors.accent : AppColors.bg, child: Text(kode, style: TextStyle(color: sel ? Colors.white : AppColors.ink, fontWeight: FontWeight.w700, fontSize: 13))),
+            if (kotak)
+              Icon(sel ? Icons.check_box : Icons.check_box_outline_blank, color: sel ? AppColors.accent : AppColors.sub, size: 22)
+            else
+              CircleAvatar(radius: 14, backgroundColor: sel ? AppColors.accent : AppColors.bg, child: Text(kode, style: TextStyle(color: sel ? Colors.white : AppColors.ink, fontWeight: FontWeight.w700, fontSize: 13))),
             const SizedBox(width: 12),
             Expanded(child: Text(teks)),
           ]),
@@ -279,6 +396,8 @@ class _ExamScreenState extends State<ExamScreen> {
         itemCount: _soal.length,
         itemBuilder: (_, i) {
           final done = (_jawaban[_soal[i].id]?['jawaban'] as String? ?? '').isNotEmpty;
+          final ragu = (_jawaban[_soal[i].id]?['ragu'] as int? ?? 0) == 1;
+          final warna = ragu ? AppColors.warn : (done ? AppColors.accent : null);
           return InkWell(
             onTap: () {
               setState(() => _cur = i);
@@ -286,12 +405,12 @@ class _ExamScreenState extends State<ExamScreen> {
             },
             child: Container(
               decoration: BoxDecoration(
-                color: done ? AppColors.accent : null,
+                color: warna,
                 border: Border.all(color: AppColors.line),
                 borderRadius: BorderRadius.circular(8),
               ),
               alignment: Alignment.center,
-              child: Text('${i + 1}', style: TextStyle(color: done ? Colors.white : AppColors.ink, fontWeight: FontWeight.w700)),
+              child: Text('${i + 1}', style: TextStyle(color: warna != null ? Colors.white : AppColors.ink, fontWeight: FontWeight.w700)),
             ),
           );
         },

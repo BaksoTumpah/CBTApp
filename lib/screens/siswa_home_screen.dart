@@ -4,7 +4,7 @@ import '../models.dart';
 import '../services/supa.dart';
 import '../services/auth_service.dart';
 import 'login_screen.dart';
-import 'waiting_room_screen.dart';
+import 'konfirmasi_ujian_screen.dart';
 
 class SiswaHomeScreen extends StatefulWidget {
   final Profil profil;
@@ -77,43 +77,9 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
     }
   }
 
-  Future<String?> _mintaToken() async {
-    final ctrl = TextEditingController();
-    if (!mounted) return null;
-    return showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Masukkan Token Ujian'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Kode token dari pengawas'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Lanjut')),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _mulaiUjian(String jadwalId) async {
-    String? token;
-    try {
-      final butuh = await Supa.client.rpc('jadwal_butuh_token', params: {'p_jadwal_id': jadwalId});
-      if (butuh == true) {
-        token = await _mintaToken();
-        if (token == null) return;
-      }
-    } catch (_) {
-      // Kalau pengecekan gagal (mis. jaringan sempat putus), tetap lanjut;
-      // mulai_sesi_ujian akan menolak sendiri kalau token memang wajib.
-    }
-    if (!mounted) return;
+  void _mulaiUjian(String jadwalId) {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => WaitingRoomScreen(profil: widget.profil, jadwalId: jadwalId, token: token),
+      builder: (_) => KonfirmasiUjianScreen(profil: widget.profil, jadwalId: jadwalId),
     ));
   }
 

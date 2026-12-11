@@ -43,10 +43,10 @@ create table if not exists soal (
   id uuid primary key default gen_random_uuid(),
   bank_id uuid not null references bank_soal(id) on delete cascade,
   nomor int not null,
-  tipe text not null check (tipe in ('pilihan_ganda','isian_singkat','esai')),
+  tipe text not null check (tipe in ('pilihan_ganda','pilihan_ganda_kompleks','isian_singkat','menjodohkan','benar_salah','esai')),
   teks text not null,
   gambar_url text,
-  opsi jsonb,          -- [{"kode":"A","teks":"..."}], null untuk isian/esai
+  opsi jsonb,          -- bentuk tergantung tipe, lihat catatan di hitung_nilai_sesi
   kunci text,          -- jawaban benar / rubrik (TIDAK boleh terbaca siswa — lihat RLS)
   bobot numeric not null default 1,
   created_at timestamptz not null default now()
@@ -183,10 +183,46 @@ begin
   return r;
 end; $$;
 
-create or replace function jadwal_butuh_token(p_jadwal_id uuid)
-returns boolean language sql stable security definer set search_path = public, extensions as $$
-  select exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true);
+create or replace function status_token_jadwal(p_jadwal_id uuid)
+returns text language sql stable security definer set search_path = public, extensions as $$
+  select case
+    when not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id) then 'tidak_ada'
+    when exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true) then 'aktif'
+    else 'tertutup'
+  end;
 $$;
+
+create or replace function jadwal_info_konfirmasi(p_jadwal_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
+declare
+  v_jadwal jadwal_ujian; v_jumlah int; v_susulan jadwal_susulan;
+  v_mulai_eff timestamptz; v_selesai_eff timestamptz;
+begin
+  select * into v_jadwal from jadwal_ujian where id = p_jadwal_id;
+  if v_jadwal is null then raise exception 'Jadwal tidak ditemukan'; end if;
+  select count(*) into v_jumlah from soal where bank_id = v_jadwal.bank_id;
+
+  v_mulai_eff := v_jadwal.mulai;
+  v_selesai_eff := v_jadwal.selesai;
+  if now() < v_jadwal.mulai or now() > v_jadwal.selesai then
+    select * into v_susulan from jadwal_susulan where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
+    if v_susulan is not null then
+      v_mulai_eff := v_susulan.mulai;
+      v_selesai_eff := v_susulan.selesai;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'nama', v_jadwal.nama,
+    'mapel', (select nama from mata_pelajaran where id = v_jadwal.mapel_id),
+    'jumlah_soal', v_jumlah,
+    'durasi_menit', v_jadwal.durasi_menit,
+    'mulai', v_mulai_eff,
+    'selesai', v_selesai_eff,
+    'batas_pelanggaran', v_jadwal.batas_pelanggaran,
+    'status_token', status_token_jadwal(p_jadwal_id)
+  );
+end; $$;
 
 create or replace function mulai_sesi_ujian(p_jadwal_id uuid, p_token text default null)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
@@ -215,12 +251,17 @@ begin
     end if;
   end if;
 
-  if jadwal_butuh_token(p_jadwal_id) then
-    if p_token is null or trim(p_token) = '' then raise exception 'Token ujian wajib diisi'; end if;
-    if not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true and lower(kode) = lower(trim(p_token))) then
-      raise exception 'Token ujian salah';
-    end if;
-  end if;
+  case status_token_jadwal(p_jadwal_id)
+    when 'tertutup' then
+      raise exception 'Token ujian sedang ditutup oleh pengawas. Ujian belum dapat dimulai.';
+    when 'aktif' then
+      if p_token is null or trim(p_token) = '' then raise exception 'Token ujian wajib diisi'; end if;
+      if not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true and lower(kode) = lower(trim(p_token))) then
+        raise exception 'Token ujian salah';
+      end if;
+    else
+      null; -- 'tidak_ada': jadwal ini tidak memakai token
+  end case;
 
   select * into v_sesi from sesi_ujian where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
   if v_sesi is null then
@@ -244,7 +285,8 @@ begin
     'jadwal', jsonb_build_object(
       'id', v_jadwal.id, 'nama', v_jadwal.nama,
       'mapel', (select nama from mata_pelajaran where id = v_jadwal.mapel_id),
-      'durasi_menit', v_jadwal.durasi_menit, 'mulai', v_sesi.mulai, 'selesai', v_selesai_eff
+      'durasi_menit', v_jadwal.durasi_menit, 'mulai', v_sesi.mulai, 'selesai', v_selesai_eff,
+      'batas_pelanggaran', v_jadwal.batas_pelanggaran
     ),
     'soal', v_soal,
     'urutan_soal', v_sesi.urutan_soal
@@ -279,13 +321,31 @@ begin
   where s.bank_id = v_bank_id
     and not exists (select 1 from jawaban j where j.sesi_id = p_sesi_id and j.soal_id = s.id);
 
-  -- nilai otomatis untuk pilihan ganda & isian singkat (cocok persis dengan kunci, tanpa besar/kecil huruf dan spasi)
+  -- nilai otomatis: pilihan ganda, benar/salah, isian singkat (cocok persis dengan kunci, tanpa besar/kecil huruf dan spasi)
   update jawaban j set skor = case
       when trim(coalesce(s.kunci,'')) <> '' and lower(trim(coalesce(j.jawaban,''))) = lower(trim(s.kunci)) then s.bobot
       else 0
     end
   from soal s
-  where s.id = j.soal_id and j.sesi_id = p_sesi_id and s.tipe in ('pilihan_ganda','isian_singkat');
+  where s.id = j.soal_id and j.sesi_id = p_sesi_id and s.tipe in ('pilihan_ganda','isian_singkat','benar_salah');
+
+  -- nilai otomatis: pilihan ganda kompleks (kumpulan kode, urutan/spasi/besar-kecil huruf diabaikan)
+  update jawaban j set skor = case
+      when trim(coalesce(s.kunci,'')) <> ''
+        and (select string_agg(x, ',' order by x) from unnest(string_to_array(upper(regexp_replace(coalesce(j.jawaban,''), '\s', '', 'g')), ',')) x)
+          = (select string_agg(x, ',' order by x) from unnest(string_to_array(upper(regexp_replace(s.kunci, '\s', '', 'g')), ',')) x)
+      then s.bobot else 0
+    end
+  from soal s
+  where s.id = j.soal_id and j.sesi_id = p_sesi_id and s.tipe = 'pilihan_ganda_kompleks';
+
+  -- nilai otomatis: menjodohkan (jawaban & kunci disimpan sebagai teks json, urutan key tidak masalah)
+  update jawaban j set skor = case
+      when trim(coalesce(s.kunci,'')) <> '' and (j.jawaban)::jsonb = (s.kunci)::jsonb then s.bobot else 0
+    end
+  from soal s
+  where s.id = j.soal_id and j.sesi_id = p_sesi_id and s.tipe = 'menjodohkan'
+    and j.jawaban is not null and trim(j.jawaban) ~ '^\{.*\}$';
 
   select exists (
     select 1 from jawaban j join soal s on s.id = j.soal_id
@@ -684,6 +744,13 @@ drop policy if exists bank_write on bank_soal; create policy bank_write on bank_
 
 drop policy if exists soal_select_staff on soal; create policy soal_select_staff on soal for select using (peran_saya() in ('guru','admin','superadmin'));
 drop policy if exists soal_write on soal; create policy soal_write on soal for all using (peran_saya() in ('guru','admin','superadmin'));
+
+-- bucket untuk gambar/diagram lampiran soal (publik untuk dibaca, hanya staff yang boleh unggah)
+insert into storage.buckets (id, name, public) values ('soal_gambar', 'soal_gambar', true) on conflict (id) do nothing;
+drop policy if exists soal_gambar_baca on storage.objects; create policy soal_gambar_baca on storage.objects for select using (bucket_id = 'soal_gambar');
+drop policy if exists soal_gambar_unggah on storage.objects; create policy soal_gambar_unggah on storage.objects for insert with check (bucket_id = 'soal_gambar' and peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists soal_gambar_ubah on storage.objects; create policy soal_gambar_ubah on storage.objects for update using (bucket_id = 'soal_gambar' and peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists soal_gambar_hapus on storage.objects; create policy soal_gambar_hapus on storage.objects for delete using (bucket_id = 'soal_gambar' and peran_saya() in ('guru','admin','superadmin'));
 
 drop policy if exists jadwal_select on jadwal_ujian; create policy jadwal_select on jadwal_ujian for select using (true);
 drop policy if exists jadwal_write on jadwal_ujian; create policy jadwal_write on jadwal_ujian for all using (peran_saya() in ('guru','admin','superadmin'));

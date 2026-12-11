@@ -6,6 +6,7 @@ import '../../theme.dart';
 import '../../models.dart';
 import '../../services/supa.dart';
 import '../../widgets/staff_scaffold.dart';
+import 'soal_screen.dart';
 
 class BankSoalScreen extends StatefulWidget {
   final Profil profil;
@@ -179,27 +180,42 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
                           itemBuilder: (_, i) {
                             final r = _rows[i];
                             return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text('${r['judul']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    Text('${r['mata_pelajaran']?['nama'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
-                                    const SizedBox(height: 10),
-                                    Wrap(spacing: 8, children: [
-                                      OutlinedButton.icon(
-                                        onPressed: _imporBerjalan ? null : () => _imporCsv(r['id'] as String),
-                                        icon: const Icon(Icons.upload_file_outlined, size: 18),
-                                        label: const Text('Impor CSV/Excel'),
-                                      ),
-                                      OutlinedButton.icon(
-                                        onPressed: () => _lihatStatistik(r['id'] as String, r['judul'] as String),
-                                        icon: const Icon(Icons.bar_chart_outlined, size: 18),
-                                        label: const Text('Statistik'),
-                                      ),
-                                    ]),
-                                  ],
+                              child: InkWell(
+                                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                                  builder: (_) => SoalScreen(bankId: r['id'] as String, judulBank: r['judul'] as String),
+                                )),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(children: [
+                                        Expanded(child: Text('${r['judul']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                                        const Icon(Icons.chevron_right, color: AppColors.sub),
+                                      ]),
+                                      Text('${r['mata_pelajaran']?['nama'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+                                      const SizedBox(height: 10),
+                                      Wrap(spacing: 8, children: [
+                                        OutlinedButton.icon(
+                                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                                            builder: (_) => SoalScreen(bankId: r['id'] as String, judulBank: r['judul'] as String),
+                                          )),
+                                          icon: const Icon(Icons.list_alt_outlined, size: 18),
+                                          label: const Text('Kelola Soal'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: _imporBerjalan ? null : () => _imporCsv(r['id'] as String),
+                                          icon: const Icon(Icons.upload_file_outlined, size: 18),
+                                          label: const Text('Impor CSV/Excel'),
+                                        ),
+                                        OutlinedButton.icon(
+                                          onPressed: () => _lihatStatistik(r['id'] as String, r['judul'] as String),
+                                          icon: const Icon(Icons.bar_chart_outlined, size: 18),
+                                          label: const Text('Statistik'),
+                                        ),
+                                      ]),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );

@@ -1,0 +1,188 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../theme.dart';
+import '../models.dart';
+import '../services/supa.dart';
+import 'waiting_room_screen.dart';
+
+class KonfirmasiUjianScreen extends StatefulWidget {
+  final Profil profil;
+  final String jadwalId;
+  const KonfirmasiUjianScreen({super.key, required this.profil, required this.jadwalId});
+  @override
+  State<KonfirmasiUjianScreen> createState() => _KonfirmasiUjianScreenState();
+}
+
+class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
+  Map<String, dynamic>? _info;
+  bool _loading = true;
+  String? _err;
+  bool _setuju = false;
+  final _tokenCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  @override
+  void dispose() {
+    _tokenCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    setState(() { _loading = true; _err = null; });
+    try {
+      final r = await Supa.client.rpc('jadwal_info_konfirmasi', params: {'p_jadwal_id': widget.jadwalId});
+      setState(() { _info = Map<String, dynamic>.from(r as Map); _loading = false; });
+    } catch (e) {
+      setState(() { _err = 'Gagal memuat info ujian. Periksa koneksi internet.'; _loading = false; });
+    }
+  }
+
+  String _fmt(String? iso) {
+    final d = DateTime.tryParse(iso ?? '');
+    if (d == null) return '-';
+    return DateFormat('dd MMM yyyy HH:mm').format(d.toLocal());
+  }
+
+  void _mulai() {
+    final statusToken = _info?['status_token'] as String?;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+      builder: (_) => WaitingRoomScreen(
+        profil: widget.profil,
+        jadwalId: widget.jadwalId,
+        token: statusToken == 'aktif' ? _tokenCtrl.text.trim() : null,
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Konfirmasi Ujian')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _err != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))
+              : _isi(),
+    );
+  }
+
+  Widget _isi() {
+    final info = _info!;
+    final statusToken = info['status_token'] as String? ?? 'tidak_ada';
+    final bisaMulai = _setuju && (statusToken != 'tertutup') && (statusToken != 'aktif' || _tokenCtrl.text.trim().isNotEmpty);
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: AppColors.accent, borderRadius: BorderRadius.circular(12)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${info['mapel'] ?? '-'}'.toUpperCase(), style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text('${info['nama']}', style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Row(children: [
+          Expanded(child: _kartuInfo('Jumlah Soal', '${info['jumlah_soal']}')),
+          const SizedBox(width: 10),
+          Expanded(child: _kartuInfo('Durasi', '${info['durasi_menit']} menit')),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: _kartuInfo('Mulai', _fmt(info['mulai'] as String?))),
+          const SizedBox(width: 10),
+          Expanded(child: _kartuInfo('Berakhir', _fmt(info['selesai'] as String?))),
+        ]),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Tata Tertib Ujian', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            _aturan('1', 'Ujian dikerjakan dalam mode layar penuh terkunci. Jangan mencoba keluar dari mode ini.'),
+            _aturan('2', 'Dilarang membuka aplikasi lain, jendela mengambang, atau mengaktifkan fitur bantuan aksesibilitas selama ujian.'),
+            _aturan('3', 'Dilarang menggunakan perangkat yang sudah di-root, custom ROM, aplikasi kloning/ruang virtual, atau aplikasi ujian yang telah dimodifikasi.'),
+            _aturan('4', 'Pelanggaran akan tercatat otomatis beserta peringatan suara. Setelah melewati ${info['batas_pelanggaran']} kali pelanggaran, ujian otomatis dihentikan (didiskualifikasi).'),
+            _aturan('5', 'Jawaban tersimpan otomatis setiap kali Anda memilih atau mengubah jawaban.'),
+            _aturan('6', 'Ujian otomatis dikumpulkan ketika waktu habis.'),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        if (statusToken == 'tertutup')
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: const Color(0xFFFEF3C7), border: Border.all(color: AppColors.warn), borderRadius: BorderRadius.circular(10)),
+            child: const Text(
+              'Token ujian sedang ditutup oleh pengawas. Ujian belum dapat dimulai. Tunggu pengumuman pengawas.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.warn),
+            ),
+          )
+        else ...[
+          if (statusToken == 'aktif') ...[
+            const Text('Token Ujian', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _tokenCtrl,
+              textCapitalization: TextCapitalization.characters,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, letterSpacing: 6, fontWeight: FontWeight.w700),
+              decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '- - - - - -'),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 4),
+            const Text('Token diberikan oleh pengawas ujian.', style: TextStyle(color: AppColors.sub, fontSize: 12.5)),
+            const SizedBox(height: 14),
+          ],
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _setuju,
+            onChanged: (v) => setState(() => _setuju = v ?? false),
+            title: const Text('Saya telah membaca dan menyetujui tata tertib ujian.'),
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: bisaMulai ? _mulai : null,
+              style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+              child: const Text('Mulai Mengerjakan'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _kartuInfo(String label, String nilai) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: AppColors.bg, border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+        const SizedBox(height: 4),
+        Text(nilai, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      ]),
+    );
+  }
+
+  Widget _aturan(String nomor, String teks) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('$nomor. ', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Expanded(child: Text(teks, style: const TextStyle(fontSize: 13))),
+      ]),
+    );
+  }
+}
