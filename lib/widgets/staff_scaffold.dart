@@ -14,6 +14,7 @@ import '../screens/staff/siak_screen.dart';
 import '../screens/staff/token_screen.dart';
 import '../screens/staff/pengaturan_screen.dart';
 import '../screens/staff/pengguna_screen.dart';
+import '../screens/ganti_password_screen.dart';
 import 'about_dialog.dart';
 import 'app_logo.dart';
 
@@ -102,6 +103,7 @@ class StaffDrawer extends StatelessWidget {
             if (admin) item(Icons.settings_outlined, 'Pengaturan Sekolah', PengaturanScreen(profil: profil)),
             if (superadmin) item(Icons.manage_accounts_outlined, 'Pengguna', PenggunaScreen(profil: profil)),
             const Divider(),
+            item(Icons.lock_outline, 'Ganti Password', const GantiPasswordScreen()),
             ListTile(
               leading: const Icon(Icons.info_outline, size: 20),
               title: const Text('Tentang Aplikasi'),

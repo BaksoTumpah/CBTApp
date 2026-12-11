@@ -63,11 +63,19 @@ Dua nilai dari Langkah 3 (`SUPABASE_URL` dan `SUPABASE_ANON_KEY`) sekarang dipas
 
 ## Langkah 6 — Login Pertama Kali di Aplikasi
 
-Setelah aplikasi jadi (lihat panduan 02), buka aplikasinya, login dengan akun bawaan:
-- NISN/NIP: `superadmin`
-- Password: `superadmin123`
+Password akun `superadmin` **dibuat acak secara otomatis** oleh skrip, bukan password tetap. Setelah skrip di Langkah 4 selesai dijalankan, lihat panel **Hasil/Output** di bagian bawah SQL Editor (bukan panel error) — akan muncul tulisan seperti:
 
-**Segera ganti password akun ini setelah login pertama kali** lewat menu di dalam aplikasi (Profil → Ganti Password), karena akun ini punya akses penuh ke seluruh data sekolah.
+```
+NOTICE: Super Admin -> NISN/NIP: superadmin | Password: a1b2c3d4e5f6...
+```
+
+**Catat password itu sekarang juga** — hanya ditampilkan satu kali dan tidak disimpan di mana pun dalam bentuk yang bisa dibaca ulang. Kalau terlewat, jalankan skrip sekali lagi tidak akan memunculkannya lagi (skrip aman dijalankan ulang tapi tidak akan membuat ulang akun yang sudah ada); hubungi developer untuk mengatur ulang password lewat Supabase kalau sampai hilang.
+
+Setelah aplikasi jadi (lihat panduan 02), buka aplikasinya, login dengan:
+- NISN/NIP: `superadmin`
+- Password: (yang tercatat dari Langkah 4 di atas)
+
+**Segera ganti password akun ini setelah login pertama kali** lewat menu di dalam aplikasi, karena akun ini punya akses penuh ke seluruh data sekolah.
 
 ## Langkah 7 — Catatan Keamanan Penting (Wajib Dibaca)
 

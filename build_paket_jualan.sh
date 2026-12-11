@@ -36,9 +36,6 @@ cp supabase/setup_supabase.sql "$OUT/$D2/"
 cp docs/*.md "$OUT/$D3/"
 cp templates/*.csv "$OUT/$D4/"
 
-echo "==> Mewajibkan ganti password superadmin default..."
-sed -i "s/superadmin123/GANTI_SETELAH_INSTAL/" "$OUT/$D2/setup_supabase.sql"
-
 cd "$OUT" && zip -rq "../$ZIP" "$D1" "$D2" "$D3" "$D4" && cd ..
 rm -rf "$OUT"
 echo "==> Selesai: $ZIP"

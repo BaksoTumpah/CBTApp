@@ -5,6 +5,7 @@ import '../services/supa.dart';
 import '../services/auth_service.dart';
 import 'login_screen.dart';
 import 'konfirmasi_ujian_screen.dart';
+import 'ganti_password_screen.dart';
 
 class SiswaHomeScreen extends StatefulWidget {
   final Profil profil;
@@ -81,6 +82,11 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
         elevation: 0,
         title: Text('Halo, ${widget.profil.nama}'),
         actions: [
+          IconButton(
+            tooltip: 'Ganti Password',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const GantiPasswordScreen())),
+            icon: const Icon(Icons.lock_outline),
+          ),
           IconButton(
             tooltip: 'Keluar',
             onPressed: () async {
