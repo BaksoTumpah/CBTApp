@@ -25,10 +25,30 @@ class _JadwalScreenState extends State<JadwalScreen> {
   Future<void> _muat() async {
     setState(() { _loading = true; _err = null; });
     try {
-      final r = await Supa.client.from('jadwal_ujian').select('id, nama, mulai, selesai').order('mulai', ascending: false);
+      final r = await Supa.client
+          .from('jadwal_ujian')
+          .select('id, nama, mulai, selesai, tampil_siswa, kelas_id, kelas(nama), jadwal_kelas(kelas(nama))')
+          .order('mulai', ascending: false);
       setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
     } catch (e) {
       setState(() { _err = 'Gagal memuat data.'; _loading = false; });
+    }
+  }
+
+  String _labelKelas(Map<String, dynamic> r) {
+    final multi = (r['jadwal_kelas'] as List? ?? []).map((e) => e['kelas']?['nama']).whereType<String>().toList();
+    if (multi.isNotEmpty) return multi.join(', ');
+    final tunggal = r['kelas']?['nama'] as String?;
+    return tunggal ?? 'Semua Kelas';
+  }
+
+  Future<void> _togglePublikasi(Map<String, dynamic> r) async {
+    final baru = !(r['tampil_siswa'] as bool? ?? true);
+    try {
+      await Supa.client.from('jadwal_ujian').update({'tampil_siswa': baru}).eq('id', r['id'] as String);
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
     }
   }
 
@@ -48,7 +68,9 @@ class _JadwalScreenState extends State<JadwalScreen> {
     final durasi = TextEditingController(text: '90');
     final batasPelanggaran = TextEditingController(text: '3');
     String bankId = bankList.first['id'] as String;
-    String? kelasId;
+    final Set<String> kelasTerpilih = {};
+    bool tampilSiswa = true;
+    bool lihatNilai = true;
     DateTime mulai = DateTime.now();
     DateTime selesai = DateTime.now().add(const Duration(hours: 1));
 
@@ -68,14 +90,29 @@ class _JadwalScreenState extends State<JadwalScreen> {
                 onChanged: (v) => setS(() => bankId = v ?? bankId),
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String?>(
-                value: kelasId,
-                decoration: const InputDecoration(labelText: 'Kelas'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Semua Kelas')),
-                  for (final k in kelasList) DropdownMenuItem(value: k['id'] as String, child: Text('${k['nama']}')),
-                ],
-                onChanged: (v) => setS(() => kelasId = v),
+              Align(alignment: Alignment.centerLeft, child: Text('Kelas Peserta (kosongkan = semua kelas)', style: Theme.of(ctx).textTheme.bodySmall)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final k in kelasList)
+                  FilterChip(
+                    label: Text('${k['nama']}'),
+                    selected: kelasTerpilih.contains(k['id']),
+                    onSelected: (sel) => setS(() => sel ? kelasTerpilih.add(k['id'] as String) : kelasTerpilih.remove(k['id'])),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Tampilkan ke siswa sekarang'),
+                subtitle: const Text('Matikan untuk simpan sebagai draf dulu', style: TextStyle(fontSize: 11.5)),
+                value: tampilSiswa,
+                onChanged: (v) => setS(() => tampilSiswa = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Siswa boleh lihat nilai setelah selesai'),
+                value: lihatNilai,
+                onChanged: (v) => setS(() => lihatNilai = v),
               ),
               const SizedBox(height: 10),
               TextField(controller: durasi, decoration: const InputDecoration(labelText: 'Durasi (menit)'), keyboardType: TextInputType.number),
@@ -123,16 +160,23 @@ class _JadwalScreenState extends State<JadwalScreen> {
     }
     final mapelId = bankList.firstWhere((b) => b['id'] == bankId)['mapel_id'];
     try {
-      await Supa.client.from('jadwal_ujian').insert({
+      final inserted = await Supa.client.from('jadwal_ujian').insert({
         'nama': nama.text.trim(),
         'bank_id': bankId,
         'mapel_id': mapelId,
-        'kelas_id': kelasId,
+        'kelas_id': null,
+        'tampil_siswa': tampilSiswa,
+        'lihat_nilai': lihatNilai,
         'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
         'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
         'mulai': mulai.toIso8601String(),
         'selesai': selesai.toIso8601String(),
-      });
+      }).select('id').single();
+      if (kelasTerpilih.isNotEmpty) {
+        await Supa.client.from('jadwal_kelas').insert([
+          for (final kid in kelasTerpilih) {'jadwal_id': inserted['id'], 'kelas_id': kid},
+        ]);
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal ujian dibuat')));
       _muat();
     } catch (e) {
@@ -230,23 +274,27 @@ class _JadwalScreenState extends State<JadwalScreen> {
                           separatorBuilder: (_, __) => const SizedBox(height: 8),
                           itemBuilder: (_, i) {
                             final r = _rows[i];
+                            final terbit = r['tampil_siswa'] as bool? ?? true;
                             return Card(
                               child: Padding(
                                 padding: const EdgeInsets.all(14),
-                                child: Row(children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text('${r['nama']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                        Text('${r['mulai'] ?? '-'} s.d. ${r['selesai'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
-                                      ],
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Row(children: [
+                                    Expanded(child: Text('${r['nama']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                                    Chip(
+                                      label: Text(terbit ? 'Terbit' : 'Draf', style: const TextStyle(fontSize: 11)),
+                                      backgroundColor: (terbit ? AppColors.good : AppColors.sub).withValues(alpha: 0.12),
+                                      labelStyle: TextStyle(color: terbit ? AppColors.good : AppColors.sub, fontWeight: FontWeight.w600),
+                                      visualDensity: VisualDensity.compact,
                                     ),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: () => _buatSusulan(r['id'] as String),
-                                    child: const Text('Ujian Susulan'),
-                                  ),
+                                  ]),
+                                  Text('${r['mulai'] ?? '-'} s.d. ${r['selesai'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+                                  Text(_labelKelas(r), style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+                                  const SizedBox(height: 8),
+                                  Wrap(spacing: 8, children: [
+                                    OutlinedButton(onPressed: () => _togglePublikasi(r), child: Text(terbit ? 'Jadikan Draf' : 'Terbitkan')),
+                                    OutlinedButton(onPressed: () => _buatSusulan(r['id'] as String), child: const Text('Ujian Susulan')),
+                                  ]),
                                 ]),
                               ),
                             );

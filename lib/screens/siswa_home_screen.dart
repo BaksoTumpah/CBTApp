@@ -33,41 +33,30 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
       final nanti = sekarang.add(const Duration(hours: 2)).toIso8601String();
       final kelasId = widget.profil.kelas;
       final filterKelas = kelasId != null ? 'kelas_id.is.null,kelas_id.eq.$kelasId' : 'kelas_id.is.null';
-      final aktif = await Supa.client
-          .from('jadwal_ujian')
-          .select('id, nama, durasi_menit, mulai, selesai, mata_pelajaran(nama)')
-          .lte('mulai', now)
-          .gte('selesai', now)
-          .or(filterKelas)
-          .order('mulai');
-      final susulan = await Supa.client
-          .from('jadwal_susulan')
-          .select('selesai, jadwal_ujian(id, nama, durasi_menit, mata_pelajaran(nama))')
-          .eq('siswa_id', widget.profil.id)
-          .lte('mulai', now)
-          .gte('selesai', now);
+      final aktifRpc = await Supa.client.rpc('jadwal_aktif_siswa');
       final segera = await Supa.client
           .from('jadwal_ujian')
           .select('id, nama, mulai, mata_pelajaran(nama)')
+          .eq('tampil_siswa', true)
           .gt('mulai', now)
           .lte('mulai', nanti)
           .or(filterKelas)
           .order('mulai');
       final riwayat = await Supa.client
           .from('sesi_ujian')
-          .select('id, status, nilai, selesai, jadwal_ujian(nama)')
+          .select('id, status, nilai, selesai, jadwal_ujian(nama, lihat_nilai)')
           .eq('siswa_id', widget.profil.id)
           .order('mulai', ascending: false)
           .limit(20);
-      final aktifList = List<Map<String, dynamic>>.from(aktif);
-      final idSudahAda = aktifList.map((e) => e['id']).toSet();
-      for (final s in List<Map<String, dynamic>>.from(susulan)) {
-        final j = s['jadwal_ujian'] as Map<String, dynamic>?;
-        if (j == null || idSudahAda.contains(j['id'])) continue;
-        aktifList.add({...j, 'selesai': s['selesai'], 'susulan': true});
-      }
+      final aktifList = (aktifRpc as List? ?? []).map((e) => {
+            'id': e['id'],
+            'nama': e['nama'],
+            'durasi_menit': e['durasi_menit'],
+            'mata_pelajaran': {'nama': e['mapel']},
+            'susulan': e['susulan'] == true,
+          }).toList();
       setState(() {
-        _aktif = aktifList;
+        _aktif = List<Map<String, dynamic>>.from(aktifList);
         _segera = List<Map<String, dynamic>>.from(segera);
         _riwayat = List<Map<String, dynamic>>.from(riwayat);
         _loading = false;
@@ -148,14 +137,19 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
                   Text('Riwayat', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   if (_riwayat.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Belum ada riwayat ujian.', style: TextStyle(color: AppColors.sub))),
-                  ..._riwayat.map((s) => Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          title: Text('${s['jadwal_ujian']?['nama'] ?? '-'}'),
-                          subtitle: Text(s['status'] == 'selesai' ? 'Selesai' : s['status'] == 'didiskualifikasi' ? 'Didiskualifikasi' : 'Berlangsung'),
-                          trailing: Text(s['nilai'] != null ? '${s['nilai']}' : '-', style: const TextStyle(fontWeight: FontWeight.w700)),
-                        ),
-                      )),
+                  ..._riwayat.map((s) {
+                    final jdw = s['jadwal_ujian'] as Map<String, dynamic>?;
+                    final bolehLihatNilai = jdw?['lihat_nilai'] != false;
+                    final nilaiTeks = !bolehLihatNilai ? 'Disembunyikan' : (s['nilai'] != null ? '${s['nilai']}' : '-');
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        title: Text('${jdw?['nama'] ?? '-'}'),
+                        subtitle: Text(s['status'] == 'selesai' ? 'Selesai' : s['status'] == 'didiskualifikasi' ? 'Didiskualifikasi' : 'Berlangsung'),
+                        trailing: Text(nilaiTeks, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                    );
+                  }),
                 ],
               ),
             ),

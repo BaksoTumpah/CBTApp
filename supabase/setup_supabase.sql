@@ -61,12 +61,21 @@ create table if not exists jadwal_ujian (
   durasi_menit int not null default 90,
   mulai timestamptz not null,
   selesai timestamptz not null,
-  kelas_id uuid references kelas(id) on delete set null, -- null = semua kelas
+  kelas_id uuid references kelas(id) on delete set null, -- lama/legacy: satu kelas atau null = semua kelas (dipakai jika jadwal_kelas kosong)
   acak_soal boolean not null default true, -- fallback jika pengaturan_sekolah tidak diisi
   batas_pelanggaran int not null default 3,
+  tampil_siswa boolean not null default true, -- false = draf, belum terlihat siswa walau sudah masuk rentang waktu
+  lihat_nilai boolean not null default true, -- apakah siswa boleh melihat nilai akhir setelah selesai
   created_at timestamptz not null default now()
 );
 create index if not exists idx_jadwal_kelas on jadwal_ujian(kelas_id);
+
+-- penugasan jadwal ke banyak kelas sekaligus; jika kosong, jatuh ke kelas_id (null = semua kelas)
+create table if not exists jadwal_kelas (
+  jadwal_id uuid not null references jadwal_ujian(id) on delete cascade,
+  kelas_id uuid not null references kelas(id) on delete cascade,
+  primary key (jadwal_id, kelas_id)
+);
 
 create table if not exists sesi_ujian (
   id uuid primary key default gen_random_uuid(),
@@ -192,6 +201,37 @@ returns text language sql stable security definer set search_path = public, exte
   end;
 $$;
 
+create or replace function jadwal_cocok_kelas(p_jadwal_id uuid, p_kelas_id uuid)
+returns boolean language sql stable security definer set search_path = public, extensions as $$
+  select case
+    when exists (select 1 from jadwal_kelas where jadwal_id = p_jadwal_id) then
+      exists (select 1 from jadwal_kelas where jadwal_id = p_jadwal_id and kelas_id = p_kelas_id)
+    else
+      (select kelas_id is null or kelas_id = p_kelas_id from jadwal_ujian where id = p_jadwal_id)
+    end;
+$$;
+
+create or replace function jadwal_aktif_siswa()
+returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
+declare v_kelas uuid; v_result jsonb;
+begin
+  if peran_saya() <> 'siswa' then raise exception 'Hanya siswa'; end if;
+  select kelas_id into v_kelas from profil where id = auth.uid();
+
+  select jsonb_agg(x) into v_result from (
+    select j.id, j.nama, (select nama from mata_pelajaran where id = j.mapel_id) as mapel,
+      j.durasi_menit, j.mulai, j.selesai, false as susulan
+    from jadwal_ujian j
+    where j.tampil_siswa and now() between j.mulai and j.selesai and jadwal_cocok_kelas(j.id, v_kelas)
+    union all
+    select j.id, j.nama, (select nama from mata_pelajaran where id = j.mapel_id) as mapel,
+      j.durasi_menit, su.mulai, su.selesai, true as susulan
+    from jadwal_susulan su join jadwal_ujian j on j.id = su.jadwal_id
+    where su.siswa_id = auth.uid() and now() between su.mulai and su.selesai
+  ) x;
+  return coalesce(v_result, '[]'::jsonb);
+end; $$;
+
 create or replace function jadwal_info_konfirmasi(p_jadwal_id uuid)
 returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
 declare
@@ -242,12 +282,13 @@ begin
     end if;
     v_selesai_eff := v_susulan.selesai;
   else
-    -- ujian jadwal reguler (bukan susulan): cek kecocokan kelas, kecuali jadwal untuk semua kelas
-    if v_jadwal.kelas_id is not null then
-      select kelas_id into v_kelas_siswa from profil where id = auth.uid();
-      if v_kelas_siswa is distinct from v_jadwal.kelas_id then
-        raise exception 'Jadwal ini bukan untuk kelas Anda';
-      end if;
+    -- ujian jadwal reguler (bukan susulan): cek kecocokan kelas & status publikasi
+    if not v_jadwal.tampil_siswa then
+      raise exception 'Jadwal ujian ini belum dipublikasikan';
+    end if;
+    select kelas_id into v_kelas_siswa from profil where id = auth.uid();
+    if not jadwal_cocok_kelas(p_jadwal_id, v_kelas_siswa) then
+      raise exception 'Jadwal ini bukan untuk kelas Anda';
     end if;
   end if;
 
@@ -725,6 +766,7 @@ alter table sinkron_log enable row level security;
 alter table siak_pengaturan enable row level security;
 alter table jadwal_susulan enable row level security;
 alter table pengaturan_sekolah enable row level security;
+alter table jadwal_kelas enable row level security;
 
 drop policy if exists profil_select on profil;
 create policy profil_select on profil for select using (
@@ -754,6 +796,9 @@ drop policy if exists soal_gambar_hapus on storage.objects; create policy soal_g
 
 drop policy if exists jadwal_select on jadwal_ujian; create policy jadwal_select on jadwal_ujian for select using (true);
 drop policy if exists jadwal_write on jadwal_ujian; create policy jadwal_write on jadwal_ujian for all using (peran_saya() in ('guru','admin','superadmin'));
+
+drop policy if exists jadwal_kelas_select on jadwal_kelas; create policy jadwal_kelas_select on jadwal_kelas for select using (true);
+drop policy if exists jadwal_kelas_write on jadwal_kelas; create policy jadwal_kelas_write on jadwal_kelas for all using (peran_saya() in ('guru','admin','superadmin'));
 
 drop policy if exists sesi_select on sesi_ujian; create policy sesi_select on sesi_ujian for select using (
   siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')
