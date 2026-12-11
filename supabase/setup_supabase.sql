@@ -171,6 +171,16 @@ create table if not exists pengaturan_sekolah (
 );
 insert into pengaturan_sekolah (id) values (1) on conflict (id) do nothing;
 
+-- Migrasi untuk database yang sudah ada sebelum kolom/aturan di bawah ini ditambahkan.
+-- "create table if not exists" di atas TIDAK menambah kolom baru ke tabel yang sudah berdiri,
+-- jadi setiap kolom atau aturan baru wajib dimigrasikan eksplisit di sini juga.
+alter table kelas add column if not exists tingkat text;
+alter table pengaturan_sekolah add column if not exists longgarkan boolean not null default false;
+alter table jadwal_ujian add column if not exists tampil_siswa boolean not null default true;
+alter table jadwal_ujian add column if not exists lihat_nilai boolean not null default true;
+alter table soal drop constraint if exists soal_tipe_check;
+alter table soal add constraint soal_tipe_check check (tipe in ('pilihan_ganda','pilihan_ganda_kompleks','isian_singkat','menjodohkan','benar_salah','esai'));
+
 create or replace function peran_saya() returns text
 language sql stable security definer set search_path = public, extensions as $$
   select peran from profil where id = auth.uid();
