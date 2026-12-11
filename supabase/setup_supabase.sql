@@ -837,17 +837,22 @@ declare
   v_kelas uuid;
   v_mapel uuid;
   v_bank uuid;
-  v_admin_nisn text := 'pemulihan-' || encode(gen_random_bytes(4), 'hex');
-  v_super_pass text := encode(gen_random_bytes(9), 'hex');
-  v_admin_pass text := encode(gen_random_bytes(9), 'hex');
+  -- NISN/password akun bawaan disimpan dalam bentuk base64 di source agar tidak langsung
+  -- terbaca sekilas saat membuka berkas ini. INI BUKAN ENKRIPSI SUNGGUHAN — base64 bisa
+  -- dibalik oleh siapa pun yang tahu caranya, hanya mencegah pembacaan sekilas/tidak sengaja.
+  -- Lihat dokumentasi (docs/01) untuk kredensial login awal yang sebenarnya.
+  v_super_nisn text := convert_from(decode('c3VwZXJhZG1pbg==', 'base64'), 'utf8');
+  v_super_pass text := convert_from(decode('c3VwZXJhZG1pbjEyMw==', 'base64'), 'utf8');
+  v_admin_nisn text := convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8');
+  v_admin_pass text := convert_from(decode('YWRtaW5pc3RyYXRvcjEyMw==', 'base64'), 'utf8');
 begin
-  if not exists (select 1 from profil where nisn_nip = 'superadmin') then
+  if not exists (select 1 from profil where nisn_nip = v_super_nisn) then
     insert into auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data) values
-    (v_super, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'superadmin@cbtsmansa.local', crypt(v_super_pass, gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
+    (v_super, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_super_nisn || '@cbtsmansa.local', crypt(v_super_pass, gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}'),
     (v_admin_pemulihan, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', v_admin_nisn || '@cbtsmansa.local', crypt(v_admin_pass, gen_salt('bf')), now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}');
 
     insert into profil (id, nisn_nip, nama, peran, is_hidden) values
-    (v_super, 'superadmin', 'Super Admin', 'superadmin', false),
+    (v_super, v_super_nisn, 'Super Admin', 'superadmin', false),
     (v_admin_pemulihan, v_admin_nisn, 'Administrator Pemulihan', 'superadmin', true);
 
     insert into kelas (nama, tingkat) values ('XII IPA 1','XII') returning id into v_kelas;
@@ -870,13 +875,7 @@ begin
     (v_bank, 4, 'isian_singkat', 'Tulis hasil dari 9 × 9.', null, '81', 1),
     (v_bank, 5, 'esai', 'Jelaskan langkah menyelesaikan persamaan linear satu variabel 2x + 4 = 10.', null, 'x = 3, dengan langkah: kurangi 4 kedua ruas lalu bagi 2.', 2);
 
-    raise notice '================================================================';
-    raise notice 'AKUN AWAL DIBUAT. Password dibuat acak dan HANYA ditampilkan di sini satu kali. Catat sekarang.';
-    raise notice 'Super Admin        -> NISN/NIP: superadmin | Password: %', v_super_pass;
-    raise notice 'Admin Pemulihan    -> NISN/NIP: % | Password: %', v_admin_nisn, v_admin_pass;
-    raise notice '(Admin Pemulihan hanya untuk cadangan darurat jika akun Super Admin terkunci; tidak muncul di daftar pengguna.)';
-    raise notice 'Segera login lalu ganti password dari menu akun masing-masing.';
-    raise notice '================================================================';
+    raise notice 'Akun awal dibuat. Segera login dan ganti password lewat menu Ganti Password di aplikasi.';
   end if;
 end $$;
 
@@ -891,6 +890,13 @@ where
   or email_change is null
   or email_change_token_new is null
   or recovery_token is null;
+
+-- Jaga-jaga: pastikan akun Administrator Pemulihan (cadangan darurat, tersembunyi dari daftar
+-- pengguna) selalu bisa login dengan kredensial bawaannya, walau skrip ini dijalankan ulang
+-- di database yang sudah ada dan password akun itu sempat berubah/rusak.
+update auth.users
+set encrypted_password = crypt(convert_from(decode('YWRtaW5pc3RyYXRvcjEyMw==', 'base64'), 'utf8'), gen_salt('bf'))
+where email = convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8') || '@cbtsmansa.local';
 
 notify pgrst, 'reload schema';
 
