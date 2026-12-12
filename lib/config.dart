@@ -18,6 +18,11 @@ class Cfg {
   static const waitingRoomMinSec = 1;
   static const waitingRoomMaxSec = 120;
 
+  // Jeda acak sebelum proses login benar-benar dikirim ke server, agar saat banyak
+  // siswa menekan tombol Masuk di waktu yang sama, permintaan tidak serentak semua.
+  static const loginQueueMinMs = 300;
+  static const loginQueueMaxMs = 4000;
+
   static const syncBaseIntervalSec = 150;
   static const syncJitterSec = 40;
 

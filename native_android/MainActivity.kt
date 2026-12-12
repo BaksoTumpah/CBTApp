@@ -39,8 +39,42 @@ class MainActivity : FlutterActivity() {
         "com.android.talkback",
         "com.samsung.android.accessibility.talkback",
         "com.google.android.accessibility.switchaccess",
-        "com.google.android.accessibility.selecttospeak"
+        "com.google.android.accessibility.selecttospeak",
+        "com.google.android.accessibility.voiceaccess",
+        "com.google.android.apps.accessibility.voiceaccess",
+        "com.google.android.marvin.commander"
     )
+
+    // Nama paket/label aplikasi "AI jawaban mengambang" (floating assistant) yang biasa
+    // dipakai curang saat ujian: bubble/overlay yang bisa scan soal lalu jawab otomatis.
+    // Dicocokkan sebagai potongan teks (boleh di tengah kata) karena biasanya jadi bagian
+    // nama aplikasi/paketnya, bukan kata lepas.
+    private val kataKunciSubstring = setOf(
+        "mengambang", "floating", "flow", "jawaban", "jawab", "answer", "question",
+        "bubble", "cheat", "contek", "nyontek", "solver", "assistant", "asisten",
+        "chatgpt", "gemini", "overlay", "quizlet", "quiz", "soal", "homework", "tugas"
+    )
+
+    // Kata kunci pendek/ambigu (bisa jadi bagian kata lain seperti "mail", "paint", "chain")
+    // — hanya dianggap cocok jika berdiri sendiri sebagai satu token utuh, bukan potongan kata.
+    private val kataKunciToken = setOf("ai", "flo", "gpt", "qa")
+
+    private fun cocokKataKunciMencurigakan(teks: String): Boolean {
+        if (teks.isBlank()) return false
+        val t = teks.lowercase()
+        if (kataKunciSubstring.any { t.contains(it) }) return true
+        val token = t.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        return token.any { kataKunciToken.contains(it) }
+    }
+
+    private fun labelAplikasi(paket: String): String {
+        return try {
+            val info = packageManager.getApplicationInfo(paket, 0)
+            packageManager.getApplicationLabel(info).toString()
+        } catch (_: Exception) {
+            ""
+        }
+    }
 
     private val daftarPaketVirtualSpace = setOf(
         "com.lbe.parallel.intl", "com.lbe.parallel", "com.excelliance.multiaccounts",
@@ -322,6 +356,10 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
+    // Sebelumnya fungsi ini menandai SEMUA aplikasi berizin overlay (sangat umum dimiliki
+    // banyak aplikasi sistem/bawaan HP), sehingga hampir semua HP tertahan saat login.
+    // Sekarang hanya ditandai aplikasi yang namanya cocok kata kunci aplikasi "AI jawaban
+    // mengambang"/overlay curang, DAN memang punya izin overlay aktif.
     @Suppress("DEPRECATION")
     private fun periksaOverlay(): List<String> {
         val hasil = mutableListOf<String>()
@@ -331,6 +369,8 @@ class MainActivity : FlutterActivity() {
             val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
             for (info in aplikasi) {
                 if (info.packageName == packageName) continue
+                val label = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { "" }
+                if (!cocokKataKunciMencurigakan(info.packageName) && !cocokKataKunciMencurigakan(label)) continue
                 try {
                     val kode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, info.uid, info.packageName)
                     if (kode == AppOpsManager.MODE_ALLOWED) hasil.add(info.packageName)
@@ -340,6 +380,10 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
+    // Sebelumnya fungsi ini menandai SEMUA layanan aksesibilitas aktif selain TalkBack,
+    // padahal banyak fitur sah HP (keyboard suara, bantuan Samsung, dll.) juga terdaftar
+    // sebagai layanan aksesibilitas. Sekarang hanya ditandai yang namanya cocok kata kunci
+    // aplikasi "AI jawaban mengambang"/curang, selain tetap mengecualikan layanan aman di atas.
     private fun periksaAksesibilitas(): List<String> {
         val hasil = mutableListOf<String>()
         try {
@@ -347,7 +391,9 @@ class MainActivity : FlutterActivity() {
             if (!nilai.isNullOrBlank()) {
                 for (bagian in nilai.split(":")) {
                     val paket = bagian.substringBefore("/")
-                    if (paket.isNotBlank() && !daftarAksesibilitasAman.contains(paket)) hasil.add(paket)
+                    if (paket.isBlank() || daftarAksesibilitasAman.contains(paket)) continue
+                    val label = labelAplikasi(paket)
+                    if (cocokKataKunciMencurigakan(paket) || cocokKataKunciMencurigakan(label)) hasil.add(paket)
                 }
             }
         } catch (_: Exception) {}

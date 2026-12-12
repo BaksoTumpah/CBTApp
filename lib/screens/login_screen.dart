@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../config.dart';
 import '../theme.dart';
@@ -18,15 +20,25 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _nisn = TextEditingController();
   final _pass = TextEditingController();
+  final _rng = Random();
   bool _lihat = false;
   bool _busy = false;
+  bool _mengantre = false;
   String? _err;
 
   Future<void> _masuk(String u, String p) async {
     setState(() {
       _busy = true;
+      _mengantre = true;
       _err = null;
     });
+    // Jeda acak dulu sebelum benar-benar menghubungi server. Jika banyak siswa
+    // menekan tombol Masuk bersamaan (mis. diperintah serentak oleh guru),
+    // jeda acak ini membuat permintaan tersebar, tidak membanjiri server sekaligus.
+    final jeda = Cfg.loginQueueMinMs + _rng.nextInt(Cfg.loginQueueMaxMs - Cfg.loginQueueMinMs + 1);
+    await Future.delayed(Duration(milliseconds: jeda));
+    if (!mounted) return;
+    setState(() => _mengantre = false);
     final r = await AuthService.login(u, p);
     if (!mounted) return;
     setState(() => _busy = false);
@@ -102,7 +114,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   ElevatedButton(
                     onPressed: _busy ? null : () => _masuk(_nisn.text.trim(), _pass.text),
                     child: _busy
-                        ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white)),
+                              const SizedBox(width: 10),
+                              Text(_mengantre ? 'Mengantre…' : 'Memeriksa akun…'),
+                            ],
+                          )
                         : const Text('Masuk'),
                   ),
                   const SizedBox(height: 32),

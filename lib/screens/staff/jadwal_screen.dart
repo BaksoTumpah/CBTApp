@@ -31,7 +31,7 @@ class _JadwalScreenState extends State<JadwalScreen> {
           .order('mulai', ascending: false);
       setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
     } catch (e) {
-      setState(() { _err = 'Gagal memuat data.'; _loading = false; });
+      setState(() { _err = 'Gagal memuat data: $e'; _loading = false; });
     }
   }
 
