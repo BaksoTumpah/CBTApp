@@ -184,6 +184,40 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
     }
   }
 
+  Future<void> _buatPasswordBaru(Map<String, dynamic> row) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Buat password baru: ${row['nama']}'),
+        content: const Text('Password baru akan dibuat acak lalu ditampilkan di sini satu kali. Password lama tidak bisa dilihat karena hanya tersimpan sebagai hash satu arah, bukan teks biasa.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Buat Password Baru')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final hasil = await Supa.client.rpc('reset_password_acak_pengguna', params: {'p_user_id': row['id']});
+      final pass = hasil as String;
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Password baru: ${row['nama']}'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Catat sekarang, tidak akan ditampilkan lagi:'),
+            const SizedBox(height: 8),
+            SelectableText(pass, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18, letterSpacing: 1)),
+          ]),
+          actions: [ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Selesai'))],
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
+  }
+
   Future<void> _hapus(Map<String, dynamic> row) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -207,10 +241,11 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final superadmin = widget.profil.isSuperadmin;
     return StaffScaffold(
       profil: widget.profil,
       title: 'Pengguna',
-      actions: [IconButton(onPressed: _tambahPengguna, icon: const Icon(Icons.person_add_alt_outlined))],
+      actions: superadmin ? [IconButton(onPressed: _tambahPengguna, icon: const Icon(Icons.person_add_alt_outlined))] : const [],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(children: [
@@ -240,9 +275,10 @@ class _PenggunaScreenState extends State<PenggunaScreen> {
                                     Text('${r['nisn_nip']} · ${r['peran']}${r['kelas'] != null ? ' · ${r['kelas']}' : ''}', style: Theme.of(context).textTheme.bodySmall),
                                   ]),
                                 ),
-                                IconButton(onPressed: () => _ubahPengguna(r), icon: const Icon(Icons.edit_outlined), tooltip: 'Ubah'),
+                                if (superadmin) IconButton(onPressed: () => _ubahPengguna(r), icon: const Icon(Icons.edit_outlined), tooltip: 'Ubah'),
                                 IconButton(onPressed: () => _editPassword(r), icon: const Icon(Icons.key_outlined), tooltip: 'Ganti password'),
-                                IconButton(onPressed: () => _hapus(r), icon: const Icon(Icons.delete_outline, color: AppColors.bad), tooltip: 'Hapus'),
+                                if (superadmin) IconButton(onPressed: () => _buatPasswordBaru(r), icon: const Icon(Icons.visibility_outlined), tooltip: 'Buat & lihat password baru'),
+                                if (superadmin) IconButton(onPressed: () => _hapus(r), icon: const Icon(Icons.delete_outline, color: AppColors.bad), tooltip: 'Hapus'),
                               ]),
                             ),
                           );

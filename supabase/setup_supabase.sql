@@ -568,7 +568,7 @@ returns table (id uuid, nisn_nip text, nama text, peran text, kelas text, kelas_
 language sql stable security definer set search_path = public, extensions as $$
   select p.id, p.nisn_nip, p.nama, p.peran, k.nama, p.kelas_id
   from profil p left join kelas k on k.id = p.kelas_id
-  where peran_saya() = 'superadmin'
+  where peran_saya() in ('admin','superadmin')
     and p.is_hidden = false
     and (p_q = '' or p.nama ilike '%'||p_q||'%' or p.nisn_nip ilike '%'||p_q||'%')
   order by p.nama;
@@ -603,12 +603,34 @@ end; $$;
 
 create or replace function reset_password_pengguna(p_user_id uuid, p_password_baru text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
+declare v_target_peran text;
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  select peran into v_target_peran from profil where id = p_user_id;
+  if exists (select 1 from profil where id = p_user_id and is_hidden) then
+    raise exception 'Akun ini dilindungi dan tidak dapat diubah';
+  end if;
+  if peran_saya() = 'admin' and v_target_peran = 'superadmin' then
+    raise exception 'Tidak diizinkan mengubah akun Super Admin';
+  end if;
+  update auth.users set encrypted_password = crypt(p_password_baru, gen_salt('bf')), updated_at = now() where id = p_user_id;
+end; $$;
+
+-- Password yang sudah tersimpan (hash bcrypt) tidak mungkin "dilihat ulang" oleh siapa pun,
+-- termasuk Super Admin — itu memang tujuan hashing satu arah, bukan keterbatasan aplikasi.
+-- Fungsi ini memberi kemampuan setara dalam praktik: Super Admin membuatkan password acak
+-- baru untuk akun lain lalu LANGSUNG melihat nilainya saat itu juga (satu kali, saat dibuat).
+create or replace function reset_password_acak_pengguna(p_user_id uuid)
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare v_pass text;
 begin
   if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
   if exists (select 1 from profil where id = p_user_id and is_hidden) then
     raise exception 'Akun ini dilindungi dan tidak dapat diubah';
   end if;
-  update auth.users set encrypted_password = crypt(p_password_baru, gen_salt('bf')), updated_at = now() where id = p_user_id;
+  v_pass := encode(gen_random_bytes(6), 'hex');
+  update auth.users set encrypted_password = crypt(v_pass, gen_salt('bf')), updated_at = now() where id = p_user_id;
+  return v_pass;
 end; $$;
 
 create or replace function hapus_pengguna(p_user_id uuid)
@@ -757,7 +779,8 @@ grant select, insert, update, delete on
   token_ujian,
   sinkron_log,
   siak_pengaturan,
-  pengaturan_sekolah
+  pengaturan_sekolah,
+  jadwal_kelas
 to authenticated;
 
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;

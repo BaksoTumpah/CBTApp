@@ -101,7 +101,7 @@ class StaffDrawer extends StatelessWidget {
             if (admin) item(Icons.sync_outlined, 'Sinkronisasi SIAK', SiakScreen(profil: profil)),
             if (admin) item(Icons.vpn_key_outlined, 'Token Ujian', TokenScreen(profil: profil)),
             if (admin) item(Icons.settings_outlined, 'Pengaturan Sekolah', PengaturanScreen(profil: profil)),
-            if (superadmin) item(Icons.manage_accounts_outlined, 'Pengguna', PenggunaScreen(profil: profil)),
+            if (admin) item(Icons.manage_accounts_outlined, 'Pengguna', PenggunaScreen(profil: profil)),
             const Divider(),
             item(Icons.lock_outline, 'Ganti Password', const GantiPasswordScreen()),
             ListTile(
