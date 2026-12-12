@@ -21,6 +21,8 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
   bool _loadingPeserta = false;
   String? _err;
   Timer? _timer;
+  String _q = '';
+  String? _kelasFilter;
 
   @override
   void initState() {
@@ -118,8 +120,23 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     }
   }
 
+  List<Map<String, dynamic>> get _pesertaTersaring => _peserta.where((p) {
+        final kelasNama = (p['kelas'] as Map<String, dynamic>?)?['nama'] as String?;
+        final cocokQ = _q.isEmpty ||
+            '${p['nama']}'.toLowerCase().contains(_q.toLowerCase()) ||
+            '${p['nisn_nip']}'.toLowerCase().contains(_q.toLowerCase());
+        final cocokKelas = _kelasFilter == null || kelasNama == _kelasFilter;
+        return cocokQ && cocokKelas;
+      }).toList();
+
   @override
   Widget build(BuildContext context) {
+    final daftarKelas = _peserta
+        .map((p) => (p['kelas'] as Map<String, dynamic>?)?['nama'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList()
+      ..sort();
     final belumMulai = _peserta.where((p) => p['sesi'] == null).length;
     final mengerjakan = _peserta.where((p) => _status(p['sesi'] as Map<String, dynamic>?) == 'Mengerjakan').length;
     final selesai = _peserta.where((p) => ['Selesai', 'Didiskualifikasi'].contains(_status(p['sesi'] as Map<String, dynamic>?))).length;
@@ -146,6 +163,26 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                       ),
                     ),
                     Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                      child: TextField(
+                        decoration: const InputDecoration(labelText: 'Cari nama / NISN', prefixIcon: Icon(Icons.search), isDense: true),
+                        onChanged: (v) => setState(() => _q = v),
+                      ),
+                    ),
+                    if (daftarKelas.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                        child: DropdownButtonFormField<String?>(
+                          value: _kelasFilter,
+                          decoration: const InputDecoration(labelText: 'Kelas', isDense: true),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('Semua kelas')),
+                            for (final k in daftarKelas) DropdownMenuItem(value: k, child: Text(k)),
+                          ],
+                          onChanged: (v) => setState(() => _kelasFilter = v),
+                        ),
+                      ),
+                    Padding(
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
                       child: Wrap(spacing: 8, runSpacing: 8, children: [
                         _ringkasan('Total Peserta', '${_peserta.length}', AppColors.ink),
@@ -160,14 +197,14 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
                           ? const Center(child: CircularProgressIndicator())
                           : RefreshIndicator(
                               onRefresh: _muatPeserta,
-                              child: _peserta.isEmpty
-                                  ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Tidak ada siswa untuk jadwal ini.')))])
+                              child: _pesertaTersaring.isEmpty
+                                  ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Tidak ada siswa yang cocok.')))])
                                   : ListView.separated(
                                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                                      itemCount: _peserta.length,
+                                      itemCount: _pesertaTersaring.length,
                                       separatorBuilder: (_, __) => const SizedBox(height: 8),
                                       itemBuilder: (_, i) {
-                                        final p = _peserta[i];
+                                        final p = _pesertaTersaring[i];
                                         final sesi = p['sesi'] as Map<String, dynamic>?;
                                         final status = _status(sesi);
                                         final kelasR = p['kelas'] as Map<String, dynamic>?;

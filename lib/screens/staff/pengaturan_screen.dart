@@ -60,7 +60,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
   Widget build(BuildContext context) {
     return StaffScaffold(
       profil: widget.profil,
-      title: 'Pengaturan Sekolah',
+      title: 'Pengaturan Ujian',
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

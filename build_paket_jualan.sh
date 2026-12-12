@@ -36,6 +36,11 @@ cp supabase/setup_supabase.sql "$OUT/$D2/"
 cp docs/*.md "$OUT/$D3/"
 cp templates/*.csv "$OUT/$D4/"
 
+echo "==> Mengganti label 'SIAK' jadi 'DATA' (hanya paket jualan; versi demo tetap SIAK)..."
+grep -rl "SIAK" "$OUT/$D1/lib" "$OUT/$D3" 2>/dev/null | while read -r f; do
+  sed -i 's/SIAK/DATA/g' "$f"
+done
+
 cd "$OUT" && zip -rq "../$ZIP" "$D1" "$D2" "$D3" "$D4" && cd ..
 rm -rf "$OUT"
 echo "==> Selesai: $ZIP"

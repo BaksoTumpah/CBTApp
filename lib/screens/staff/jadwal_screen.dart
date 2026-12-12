@@ -15,6 +15,24 @@ class _JadwalScreenState extends State<JadwalScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String? _err;
+  String _q = '';
+  String _statusFilter = 'semua';
+
+  String _statusWaktu(Map<String, dynamic> r) {
+    final mulai = DateTime.tryParse('${r['mulai']}');
+    final selesai = DateTime.tryParse('${r['selesai']}');
+    final now = DateTime.now();
+    if (mulai == null || selesai == null) return 'tidak_diketahui';
+    if (now.isBefore(mulai)) return 'akan_datang';
+    if (now.isAfter(selesai)) return 'selesai';
+    return 'berlangsung';
+  }
+
+  List<Map<String, dynamic>> get _rowsTersaring => _rows.where((r) {
+        final cocokQ = _q.isEmpty || '${r['nama']}'.toLowerCase().contains(_q.toLowerCase());
+        final cocokStatus = _statusFilter == 'semua' || _statusWaktu(r) == _statusFilter;
+        return cocokQ && cocokStatus;
+      }).toList();
 
   @override
   void initState() {
@@ -264,16 +282,39 @@ class _JadwalScreenState extends State<JadwalScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _err != null
               ? Center(child: Text(_err!))
-              : RefreshIndicator(
-                  onRefresh: _muat,
-                  child: _rows.isEmpty
-                      ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rows.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = _rows[i];
+              : Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                    child: TextField(
+                      decoration: const InputDecoration(labelText: 'Cari nama ujian', prefixIcon: Icon(Icons.search)),
+                      onChanged: (v) => setState(() => _q = v),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                    child: DropdownButtonFormField<String>(
+                      value: _statusFilter,
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      items: const [
+                        DropdownMenuItem(value: 'semua', child: Text('Semua status')),
+                        DropdownMenuItem(value: 'berlangsung', child: Text('Sedang berlangsung')),
+                        DropdownMenuItem(value: 'akan_datang', child: Text('Akan datang')),
+                        DropdownMenuItem(value: 'selesai', child: Text('Selesai')),
+                      ],
+                      onChanged: (v) => setState(() => _statusFilter = v ?? 'semua'),
+                    ),
+                  ),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _muat,
+                      child: _rowsTersaring.isEmpty
+                          ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(14),
+                              itemCount: _rowsTersaring.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8),
+                              itemBuilder: (_, i) {
+                                final r = _rowsTersaring[i];
                             final terbit = r['tampil_siswa'] as bool? ?? true;
                             return Card(
                               child: Padding(
@@ -298,9 +339,11 @@ class _JadwalScreenState extends State<JadwalScreen> {
                                 ]),
                               ),
                             );
-                          },
-                        ),
-                ),
+                              },
+                            ),
+                    ),
+                  ),
+                ]),
     );
   }
 }

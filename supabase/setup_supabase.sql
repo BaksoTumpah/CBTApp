@@ -126,10 +126,11 @@ create index if not exists idx_pelanggaran_siswa on pelanggaran(siswa_id);
 create index if not exists idx_pelanggaran_jadwal on pelanggaran(jadwal_id);
 create index if not exists idx_pelanggaran_waktu on pelanggaran(waktu);
 
+-- Token ujian bersifat global: satu kode aktif berlaku untuk semua jadwal yang sedang
+-- berlangsung, bukan per-jadwal. Hanya satu baris yang boleh aktif=true pada satu waktu.
 create table if not exists token_ujian (
   id uuid primary key default gen_random_uuid(),
-  jadwal_id uuid not null references jadwal_ujian(id) on delete cascade,
-  kode text not null unique,
+  kode text not null,
   aktif boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -180,6 +181,9 @@ alter table jadwal_ujian add column if not exists tampil_siswa boolean not null 
 alter table jadwal_ujian add column if not exists lihat_nilai boolean not null default true;
 alter table soal drop constraint if exists soal_tipe_check;
 alter table soal add constraint soal_tipe_check check (tipe in ('pilihan_ganda','pilihan_ganda_kompleks','isian_singkat','menjodohkan','benar_salah','esai'));
+drop function if exists reset_password_acak_pengguna(uuid);
+alter table token_ujian drop column if exists jadwal_id;
+drop function if exists status_token_jadwal(uuid);
 
 create or replace function peran_saya() returns text
 language sql stable security definer set search_path = public, extensions as $$
@@ -202,14 +206,32 @@ begin
   return r;
 end; $$;
 
-create or replace function status_token_jadwal(p_jadwal_id uuid)
+create or replace function status_token_global()
 returns text language sql stable security definer set search_path = public, extensions as $$
   select case
-    when not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id) then 'tidak_ada'
-    when exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true) then 'aktif'
+    when not exists (select 1 from token_ujian) then 'tidak_ada'
+    when exists (select 1 from token_ujian where aktif = true) then 'aktif'
     else 'tertutup'
   end;
 $$;
+
+create or replace function buka_token_ujian()
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare v_kode text;
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  update token_ujian set aktif = false where aktif;
+  v_kode := upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 6));
+  insert into token_ujian (kode, aktif) values (v_kode, true);
+  return v_kode;
+end; $$;
+
+create or replace function tutup_token_ujian()
+returns void language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  update token_ujian set aktif = false where aktif;
+end; $$;
 
 create or replace function jadwal_cocok_kelas(p_jadwal_id uuid, p_kelas_id uuid)
 returns boolean language sql stable security definer set search_path = public, extensions as $$
@@ -270,7 +292,7 @@ begin
     'mulai', v_mulai_eff,
     'selesai', v_selesai_eff,
     'batas_pelanggaran', v_jadwal.batas_pelanggaran,
-    'status_token', status_token_jadwal(p_jadwal_id)
+    'status_token', status_token_global()
   );
 end; $$;
 
@@ -302,16 +324,16 @@ begin
     end if;
   end if;
 
-  case status_token_jadwal(p_jadwal_id)
+  case status_token_global()
     when 'tertutup' then
       raise exception 'Token ujian sedang ditutup oleh pengawas. Ujian belum dapat dimulai.';
     when 'aktif' then
       if p_token is null or trim(p_token) = '' then raise exception 'Token ujian wajib diisi'; end if;
-      if not exists (select 1 from token_ujian where jadwal_id = p_jadwal_id and aktif = true and lower(kode) = lower(trim(p_token))) then
+      if not exists (select 1 from token_ujian where aktif = true and lower(kode) = lower(trim(p_token))) then
         raise exception 'Token ujian salah';
       end if;
     else
-      null; -- 'tidak_ada': jadwal ini tidak memakai token
+      null; -- belum pernah ada token dibuka sama sekali: ujian bisa dimulai tanpa token
   end case;
 
   select * into v_sesi from sesi_ujian where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
@@ -616,23 +638,6 @@ begin
   update auth.users set encrypted_password = crypt(p_password_baru, gen_salt('bf')), updated_at = now() where id = p_user_id;
 end; $$;
 
--- Password yang sudah tersimpan (hash bcrypt) tidak mungkin "dilihat ulang" oleh siapa pun,
--- termasuk Super Admin — itu memang tujuan hashing satu arah, bukan keterbatasan aplikasi.
--- Fungsi ini memberi kemampuan setara dalam praktik: Super Admin membuatkan password acak
--- baru untuk akun lain lalu LANGSUNG melihat nilainya saat itu juga (satu kali, saat dibuat).
-create or replace function reset_password_acak_pengguna(p_user_id uuid)
-returns text language plpgsql security definer set search_path = public, extensions as $$
-declare v_pass text;
-begin
-  if peran_saya() <> 'superadmin' then raise exception 'Tidak diizinkan'; end if;
-  if exists (select 1 from profil where id = p_user_id and is_hidden) then
-    raise exception 'Akun ini dilindungi dan tidak dapat diubah';
-  end if;
-  v_pass := encode(gen_random_bytes(6), 'hex');
-  update auth.users set encrypted_password = crypt(v_pass, gen_salt('bf')), updated_at = now() where id = p_user_id;
-  return v_pass;
-end; $$;
-
 create or replace function hapus_pengguna(p_user_id uuid)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -870,10 +875,7 @@ declare
   v_kelas uuid;
   v_mapel uuid;
   v_bank uuid;
-  -- NISN/password akun bawaan disimpan dalam bentuk base64 di source agar tidak langsung
-  -- terbaca sekilas saat membuka berkas ini. INI BUKAN ENKRIPSI SUNGGUHAN — base64 bisa
-  -- dibalik oleh siapa pun yang tahu caranya, hanya mencegah pembacaan sekilas/tidak sengaja.
-  -- Lihat dokumentasi (docs/01) untuk kredensial login awal yang sebenarnya.
+  -- kredensial akun bawaan, disimpan base64 (lihat docs/01 untuk nilai aslinya)
   v_super_nisn text := convert_from(decode('c3VwZXJhZG1pbg==', 'base64'), 'utf8');
   v_super_pass text := convert_from(decode('c3VwZXJhZG1pbjEyMw==', 'base64'), 'utf8');
   v_admin_nisn text := convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8');
@@ -924,9 +926,7 @@ where
   or email_change_token_new is null
   or recovery_token is null;
 
--- Jaga-jaga: pastikan akun Administrator Pemulihan (cadangan darurat, tersembunyi dari daftar
--- pengguna) selalu bisa login dengan kredensial bawaannya, walau skrip ini dijalankan ulang
--- di database yang sudah ada dan password akun itu sempat berubah/rusak.
+-- pastikan akun Administrator Pemulihan tetap bisa login dengan password bawaannya
 update auth.users
 set encrypted_password = crypt(convert_from(decode('YWRtaW5pc3RyYXRvcjEyMw==', 'base64'), 'utf8'), gen_salt('bf'))
 where email = convert_from(decode('YWRtaW5pc3RyYXRvcg==', 'base64'), 'utf8') || '@cbtsmansa.local';

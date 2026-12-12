@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../theme.dart';
 import '../../models.dart';
@@ -13,9 +12,11 @@ class TokenScreen extends StatefulWidget {
 }
 
 class _TokenScreenState extends State<TokenScreen> {
-  List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  bool _aktif = false;
+  String? _kode;
   String? _err;
+  bool _proses = false;
 
   @override
   void initState() {
@@ -26,86 +27,38 @@ class _TokenScreenState extends State<TokenScreen> {
   Future<void> _muat() async {
     setState(() { _loading = true; _err = null; });
     try {
-      final r = await Supa.client.from('token_ujian').select('id, kode, aktif, jadwal_ujian(nama)').order('created_at', ascending: false);
-      setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
+      final r = await Supa.client.from('token_ujian').select('kode').eq('aktif', true).limit(1);
+      final rows = List<Map<String, dynamic>>.from(r);
+      setState(() {
+        _aktif = rows.isNotEmpty;
+        _kode = rows.isNotEmpty ? rows.first['kode'] as String : null;
+        _loading = false;
+      });
     } catch (e) {
-      setState(() { _err = 'Gagal memuat data.'; _loading = false; });
+      setState(() { _err = 'Gagal memuat data: $e'; _loading = false; });
     }
   }
 
-  String _buatKode() {
-    const huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final rnd = Random.secure();
-    return List.generate(6, (_) => huruf[rnd.nextInt(huruf.length)]).join();
-  }
-
-  Future<void> _tambah() async {
-    final jadwalRes = await Supa.client.from('jadwal_ujian').select('id, nama').order('mulai', ascending: false).limit(100);
-    final jadwalList = List<Map<String, dynamic>>.from(jadwalRes);
-    if (jadwalList.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Buat jadwal ujian dulu sebelum membuat token.')));
-      return;
-    }
-    String jadwalId = jadwalList.first['id'] as String;
-    final kode = TextEditingController(text: _buatKode());
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          title: const Text('Token Ujian Baru'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            DropdownButtonFormField<String>(
-              value: jadwalId,
-              decoration: const InputDecoration(labelText: 'Untuk Jadwal'),
-              items: [for (final j in jadwalList) DropdownMenuItem(value: j['id'] as String, child: Text('${j['nama']}', overflow: TextOverflow.ellipsis))],
-              onChanged: (v) => setS(() => jadwalId = v ?? jadwalId),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: kode,
-              decoration: InputDecoration(
-                labelText: 'Kode Token',
-                suffixIcon: IconButton(icon: const Icon(Icons.autorenew), onPressed: () => setS(() => kode.text = _buatKode())),
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text('Bagikan kode ini ke siswa secara lisan/tertulis saat ujian dimulai. Siswa wajib memasukkan kode ini sebelum bisa mengerjakan jadwal tersebut.', style: TextStyle(color: AppColors.sub, fontSize: 12.5)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || kode.text.trim().isEmpty) return;
+  Future<void> _bukaToken() async {
+    setState(() => _proses = true);
     try {
-      await Supa.client.from('token_ujian').insert({'jadwal_id': jadwalId, 'kode': kode.text.trim().toUpperCase()});
-      _muat();
+      final kode = await Supa.client.rpc('buka_token_ujian') as String;
+      setState(() { _aktif = true; _kode = kode; _proses = false; });
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menyimpan (kode mungkin sudah dipakai): $e')));
+      setState(() => _proses = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
     }
   }
 
-  Future<void> _ubahAktif(String id, bool v) async {
-    await Supa.client.from('token_ujian').update({'aktif': v}).eq('id', id);
-    _muat();
-  }
-
-  Future<void> _hapus(String id) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus token ini?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.bad), onPressed: () => Navigator.pop(ctx, true), child: const Text('Hapus')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await Supa.client.from('token_ujian').delete().eq('id', id);
-    _muat();
+  Future<void> _tutupToken() async {
+    setState(() => _proses = true);
+    try {
+      await Supa.client.rpc('tutup_token_ujian');
+      setState(() { _aktif = false; _kode = null; _proses = false; });
+    } catch (e) {
+      setState(() => _proses = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
   }
 
   @override
@@ -113,46 +66,54 @@ class _TokenScreenState extends State<TokenScreen> {
     return StaffScaffold(
       profil: widget.profil,
       title: 'Token Ujian',
-      actions: [IconButton(onPressed: _tambah, icon: const Icon(Icons.add), tooltip: 'Tambah Token')],
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _err != null
-              ? Center(child: Text(_err!))
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))
               : RefreshIndicator(
                   onRefresh: _muat,
-                  child: _rows.isEmpty
-                      ? ListView(children: const [
-                          Padding(
-                            padding: EdgeInsets.all(32),
-                            child: Center(child: Text('Belum ada token. Jadwal tanpa token bisa langsung dikerjakan siswa tanpa kode.')),
-                          ),
-                        ])
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rows.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = _rows[i];
-                            final jadwalR = r['jadwal_ujian'] as Map<String, dynamic>?;
-                            final aktif = r['aktif'] as bool? ?? true;
-                            return Card(
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Row(children: [
-                                  Expanded(
-                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                      Text('${jadwalR?['nama'] ?? '-'}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                      const SizedBox(height: 4),
-                                      Text('${r['kode']}', style: const TextStyle(fontFamily: 'monospace', fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: 2)),
-                                    ]),
-                                  ),
-                                  Switch(value: aktif, onChanged: (v) => _ubahAktif(r['id'] as String, v)),
-                                  IconButton(onPressed: () => _hapus(r['id'] as String), icon: const Icon(Icons.delete_outline, color: AppColors.bad)),
-                                ]),
+                  child: ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      const Text(
+                        'Satu token berlaku untuk semua jadwal ujian yang sedang berlangsung. '
+                        'Bagikan kodenya secara lisan/tertulis saat ujian dimulai; tidak perlu dibuat per mata pelajaran atau per kelas.',
+                        style: TextStyle(color: AppColors.sub, fontSize: 13),
+                      ),
+                      const SizedBox(height: 18),
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(children: [
+                            Icon(_aktif ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+                                size: 40, color: _aktif ? AppColors.good : AppColors.sub),
+                            const SizedBox(height: 10),
+                            Text(_aktif ? 'TOKEN SEDANG AKTIF' : 'TOKEN DITUTUP',
+                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: _aktif ? AppColors.good : AppColors.sub)),
+                            const SizedBox(height: 14),
+                            if (_aktif && _kode != null)
+                              SelectableText(_kode!,
+                                  style: const TextStyle(fontFamily: 'monospace', fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: 4))
+                            else
+                              const Text(
+                                'Siswa tidak dapat memulai ujian sampai Anda membuka token.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: AppColors.sub),
                               ),
-                            );
-                          },
+                            const SizedBox(height: 18),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: _proses ? null : (_aktif ? _tutupToken : _bukaToken),
+                                style: _aktif ? ElevatedButton.styleFrom(backgroundColor: AppColors.bad) : null,
+                                child: Text(_aktif ? 'Tutup Token' : 'Buka Token'),
+                              ),
+                            ),
+                          ]),
                         ),
+                      ),
+                    ],
+                  ),
                 ),
     );
   }

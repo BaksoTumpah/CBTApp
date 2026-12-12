@@ -356,10 +356,7 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
-    // Sebelumnya fungsi ini menandai SEMUA aplikasi berizin overlay (sangat umum dimiliki
-    // banyak aplikasi sistem/bawaan HP), sehingga hampir semua HP tertahan saat login.
-    // Sekarang hanya ditandai aplikasi yang namanya cocok kata kunci aplikasi "AI jawaban
-    // mengambang"/overlay curang, DAN memang punya izin overlay aktif.
+    // aplikasi overlay dengan nama mencurigakan DAN izin overlay aktif
     @Suppress("DEPRECATION")
     private fun periksaOverlay(): List<String> {
         val hasil = mutableListOf<String>()
@@ -380,10 +377,7 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
-    // Sebelumnya fungsi ini menandai SEMUA layanan aksesibilitas aktif selain TalkBack,
-    // padahal banyak fitur sah HP (keyboard suara, bantuan Samsung, dll.) juga terdaftar
-    // sebagai layanan aksesibilitas. Sekarang hanya ditandai yang namanya cocok kata kunci
-    // aplikasi "AI jawaban mengambang"/curang, selain tetap mengecualikan layanan aman di atas.
+    // layanan aksesibilitas dengan nama mencurigakan, kecuali yang ada di daftar aman
     private fun periksaAksesibilitas(): List<String> {
         val hasil = mutableListOf<String>()
         try {

@@ -17,9 +17,12 @@ class BankSoalScreen extends StatefulWidget {
 
 class _BankSoalScreenState extends State<BankSoalScreen> {
   List<Map<String, dynamic>> _rows = [];
+  List<Map<String, dynamic>> _mapelList = [];
   bool _loading = true;
   String? _err;
   bool _imporBerjalan = false;
+  String _q = '';
+  String? _mapelFilter;
 
   @override
   void initState() {
@@ -30,12 +33,23 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
   Future<void> _muat() async {
     setState(() { _loading = true; _err = null; });
     try {
-      final r = await Supa.client.from('bank_soal').select('id, judul, created_at, mata_pelajaran(nama)').order('created_at', ascending: false);
-      setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
+      final r = await Supa.client.from('bank_soal').select('id, judul, created_at, mapel_id, mata_pelajaran(nama)').order('created_at', ascending: false);
+      final m = await Supa.client.from('mata_pelajaran').select('id, nama').order('nama');
+      setState(() {
+        _rows = List<Map<String, dynamic>>.from(r);
+        _mapelList = List<Map<String, dynamic>>.from(m);
+        _loading = false;
+      });
     } catch (e) {
       setState(() { _err = 'Gagal memuat data.'; _loading = false; });
     }
   }
+
+  List<Map<String, dynamic>> get _rowsTersaring => _rows.where((r) {
+        final cocokQ = _q.isEmpty || '${r['judul']}'.toLowerCase().contains(_q.toLowerCase());
+        final cocokMapel = _mapelFilter == null || r['mapel_id'] == _mapelFilter;
+        return cocokQ && cocokMapel;
+      }).toList();
 
   Future<void> _tambahBank() async {
     final judul = TextEditingController();
@@ -169,16 +183,37 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _err != null
               ? Center(child: Text(_err!))
-              : RefreshIndicator(
-                  onRefresh: _muat,
-                  child: _rows.isEmpty
-                      ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
-                      : ListView.separated(
-                          padding: const EdgeInsets.all(14),
-                          itemCount: _rows.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final r = _rows[i];
+              : Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                    child: TextField(
+                      decoration: const InputDecoration(labelText: 'Cari judul bank soal', prefixIcon: Icon(Icons.search)),
+                      onChanged: (v) => setState(() => _q = v),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                    child: DropdownButtonFormField<String?>(
+                      value: _mapelFilter,
+                      decoration: const InputDecoration(labelText: 'Mata pelajaran'),
+                      items: [
+                        const DropdownMenuItem(value: null, child: Text('Semua mata pelajaran')),
+                        for (final m in _mapelList) DropdownMenuItem(value: m['id'] as String, child: Text('${m['nama']}')),
+                      ],
+                      onChanged: (v) => setState(() => _mapelFilter = v),
+                    ),
+                  ),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _muat,
+                      child: _rowsTersaring.isEmpty
+                          ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada data.')))])
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(14),
+                              itemCount: _rowsTersaring.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8),
+                              itemBuilder: (_, i) {
+                                final r = _rowsTersaring[i];
                             return Card(
                               child: InkWell(
                                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
@@ -219,9 +254,11 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
                                 ),
                               ),
                             );
-                          },
-                        ),
-                ),
+                              },
+                            ),
+                    ),
+                  ),
+                ]),
     );
   }
 }
