@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../models.dart';
 import '../services/waiting_room.dart';
 import '../services/supa.dart';
+import '../services/retry.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
 import 'keamanan/persyaratan_ujian_screen.dart';
@@ -68,7 +69,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   Future<void> _unduhSoal() async {
     setState(() => _mengunduh = true);
     try {
-      final r = await Supa.client.rpc('mulai_sesi_ujian', params: {'p_jadwal_id': widget.jadwalId, 'p_token': _token});
+      final r = await retryBackoff(() => Supa.client.rpc('mulai_sesi_ujian', params: {'p_jadwal_id': widget.jadwalId, 'p_token': _token}));
       final sesiId = r['sesi_id'] as String;
       final jadwal = Map<String, dynamic>.from(r['jadwal']);
       final soalMentah = List<Map<String, dynamic>>.from(r['soal'].map((e) => Map<String, dynamic>.from(e)));

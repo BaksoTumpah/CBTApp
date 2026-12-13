@@ -77,6 +77,7 @@ create table if not exists jadwal_kelas (
   kelas_id uuid not null references kelas(id) on delete cascade,
   primary key (jadwal_id, kelas_id)
 );
+create index if not exists idx_jadwal_kelas_kelas on jadwal_kelas(kelas_id);
 
 create table if not exists sesi_ujian (
   id uuid primary key default gen_random_uuid(),

@@ -3,6 +3,7 @@ import '../config.dart';
 import '../models.dart';
 import 'supa.dart';
 import 'keamanan_service.dart';
+import 'retry.dart';
 
 class AuthResult {
   final bool ok;
@@ -19,7 +20,7 @@ class AuthService {
       final res = await Supa.client.auth.signInWithPassword(email: email, password: password);
       final uid = res.user?.id;
       if (uid == null) return AuthResult.gagal('NISN/NIP atau password salah.');
-      final row = await Supa.client.from('profil').select().eq('id', uid).maybeSingle();
+      final row = await retryBackoff(() => Supa.client.from('profil').select().eq('id', uid).maybeSingle());
       if (row == null) {
         await Supa.client.auth.signOut();
         return AuthResult.gagal('Profil pengguna tidak ditemukan.');
