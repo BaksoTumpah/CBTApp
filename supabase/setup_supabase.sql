@@ -242,6 +242,32 @@ begin
   update token_ujian set aktif = false where aktif;
 end; $$;
 
+-- Putar token otomatis tiap 30 menit selagi aktif. Idempotent: hanya ganti jika token
+-- aktif sudah berumur >= 30 menit, jadi aman dipanggil berkali-kali (lewat pg_cron
+-- maupun dari aplikasi). Tidak ada pengecekan peran karena juga dipanggil pg_cron
+-- tanpa konteks auth; aman karena hanya menukar token yang memang sudah aktif.
+create or replace function putar_token_otomatis()
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare v_lama token_ujian; v_kode text;
+begin
+  select * into v_lama from token_ujian where aktif = true order by created_at desc limit 1;
+  if v_lama is null then return; end if;
+  if now() - v_lama.created_at < interval '30 minutes' then return; end if;
+  update token_ujian set aktif = false where aktif = true;
+  v_kode := upper(substr(encode(gen_random_bytes(4), 'hex'), 1, 6));
+  insert into token_ujian (kode, aktif) values (v_kode, true);
+end; $$;
+
+-- Jadwalkan pemutaran token tiap menit (hanya benar-benar ganti kalau sudah >= 30 menit).
+-- Butuh ekstensi pg_cron aktif di Database > Extensions. Dibungkus exception agar skrip
+-- tidak gagal total jika pg_cron belum tersedia di proyek Supabase Anda.
+do $$
+begin
+  perform cron.schedule('putar-token-ujian', '* * * * *', 'select putar_token_otomatis();');
+exception when others then
+  raise notice 'Lewati penjadwalan pg_cron (ekstensi pg_cron belum aktif): %', sqlerrm;
+end $$;
+
 create or replace function jadwal_cocok_kelas(p_jadwal_id uuid, p_kelas_id uuid)
 returns boolean language sql stable security definer set search_path = public, extensions as $$
   select case

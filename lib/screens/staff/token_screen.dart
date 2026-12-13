@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../theme.dart';
 import '../../models.dart';
@@ -17,15 +18,30 @@ class _TokenScreenState extends State<TokenScreen> {
   String? _kode;
   String? _err;
   bool _proses = false;
+  Timer? _timerPutar;
 
   @override
   void initState() {
     super.initState();
     _muat();
+    _timerPutar = Timer.periodic(const Duration(minutes: 1), (_) => _putarOtomatis());
   }
 
-  Future<void> _muat() async {
-    setState(() { _loading = true; _err = null; });
+  @override
+  void dispose() {
+    _timerPutar?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _putarOtomatis() async {
+    try {
+      await Supa.client.rpc('putar_token_otomatis');
+      await _muat(diam: true);
+    } catch (_) {}
+  }
+
+  Future<void> _muat({bool diam = false}) async {
+    if (!diam) setState(() { _loading = true; _err = null; });
     try {
       final r = await Supa.client.from('token_ujian').select('kode').eq('aktif', true).limit(1);
       final rows = List<Map<String, dynamic>>.from(r);
@@ -35,7 +51,7 @@ class _TokenScreenState extends State<TokenScreen> {
         _loading = false;
       });
     } catch (e) {
-      setState(() { _err = 'Gagal memuat data: $e'; _loading = false; });
+      if (!diam) setState(() { _err = 'Gagal memuat data: $e'; _loading = false; });
     }
   }
 
@@ -44,6 +60,18 @@ class _TokenScreenState extends State<TokenScreen> {
     try {
       final kode = await Supa.client.rpc('buka_token_ujian') as String;
       setState(() { _aktif = true; _kode = kode; _proses = false; });
+    } catch (e) {
+      setState(() => _proses = false);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
+  }
+
+  Future<void> _gantiToken() async {
+    setState(() => _proses = true);
+    try {
+      final kode = await Supa.client.rpc('buka_token_ujian') as String;
+      setState(() { _aktif = true; _kode = kode; _proses = false; });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Token baru dibuat')));
     } catch (e) {
       setState(() => _proses = false);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
@@ -101,13 +129,36 @@ class _TokenScreenState extends State<TokenScreen> {
                                 style: TextStyle(color: AppColors.sub),
                               ),
                             const SizedBox(height: 18),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                onPressed: _proses ? null : (_aktif ? _tutupToken : _bukaToken),
-                                style: _aktif ? ElevatedButton.styleFrom(backgroundColor: AppColors.bad) : null,
-                                child: Text(_aktif ? 'Tutup Token' : 'Buka Token'),
+                            if (_aktif)
+                              Row(children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: _proses ? null : _gantiToken,
+                                    child: const Text('Ganti Token'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: ElevatedButton(
+                                    onPressed: _proses ? null : _tutupToken,
+                                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.bad),
+                                    child: const Text('Tutup Token'),
+                                  ),
+                                ),
+                              ])
+                            else
+                              SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  onPressed: _proses ? null : _bukaToken,
+                                  child: const Text('Buka Token'),
+                                ),
                               ),
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Token otomatis berganti tiap 30 menit selagi aktif.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.sub, fontSize: 12),
                             ),
                           ]),
                         ),
