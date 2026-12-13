@@ -25,6 +25,7 @@ class SoalScreen extends StatefulWidget {
 class _SoalScreenState extends State<SoalScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  String _q = '';
 
   @override
   void initState() {
@@ -40,6 +41,13 @@ class _SoalScreenState extends State<SoalScreen> {
       _loading = false;
     });
   }
+
+  List<Map<String, dynamic>> get _rowsTersaring => _q.isEmpty
+      ? _rows
+      : _rows.where((r) {
+          final q = _q.toLowerCase();
+          return '${r['teks']}'.toLowerCase().contains(q) || '${r['tag'] ?? ''}'.toLowerCase().contains(q);
+        }).toList();
 
   Future<void> _hapus(String id) async {
     final ok = await showDialog<bool>(
@@ -81,28 +89,42 @@ class _SoalScreenState extends State<SoalScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _muat,
-              child: _rows.isEmpty
-                  ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada soal. Tambahkan secara manual atau impor dari Excel/CSV.')))])
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 90),
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, i) {
-                        final r = _rows[i];
-                        return Card(
-                          child: ListTile(
-                            onTap: () => _bukaForm(existing: r),
-                            leading: CircleAvatar(backgroundColor: AppColors.accent, child: Text('${r['nomor']}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
-                            title: Text(_cuplikan(r)),
-                            subtitle: Text('${kJenisSoal[r['tipe']] ?? r['tipe']} · Bobot ${r['bobot']}${(r['gambar_url'] as String?)?.isNotEmpty == true ? ' · 🖼' : ''}'),
-                            trailing: IconButton(icon: const Icon(Icons.delete_outline, color: AppColors.bad), onPressed: () => _hapus(r['id'] as String)),
-                          ),
-                        );
-                      },
-                    ),
-            ),
+          : Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                child: TextField(
+                  decoration: const InputDecoration(labelText: 'Cari teks soal / tag', prefixIcon: Icon(Icons.search), isDense: true),
+                  onChanged: (v) => setState(() => _q = v),
+                ),
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: _muat,
+                  child: _rowsTersaring.isEmpty
+                      ? ListView(children: const [Padding(padding: EdgeInsets.all(32), child: Center(child: Text('Belum ada soal. Tambahkan secara manual atau impor dari Excel/CSV.')))])
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 90),
+                          itemCount: _rowsTersaring.length,
+                          separatorBuilder: (_, __) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final r = _rowsTersaring[i];
+                            final tag = r['tag'] as String?;
+                            return Card(
+                              child: ListTile(
+                                onTap: () => _bukaForm(existing: r),
+                                leading: CircleAvatar(backgroundColor: AppColors.accent, child: Text('${r['nomor']}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+                                title: Text(_cuplikan(r)),
+                                subtitle: Text('${kJenisSoal[r['tipe']] ?? r['tipe']} · Bobot ${r['bobot']}'
+                                    '${(r['gambar_url'] as String?)?.isNotEmpty == true ? ' · gambar' : ''}'
+                                    '${tag != null && tag.isNotEmpty ? ' · $tag' : ''}'),
+                                trailing: IconButton(icon: const Icon(Icons.delete_outline, color: AppColors.bad), onPressed: () => _hapus(r['id'] as String)),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ),
+            ]),
     );
   }
 }
@@ -121,6 +143,8 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
   final _teksCtrl = TextEditingController();
   final _bobotCtrl = TextEditingController(text: '1');
   final _nomorCtrl = TextEditingController();
+  final _tagCtrl = TextEditingController();
+  final _pembahasanCtrl = TextEditingController();
   String? _gambarUrl;
   bool _mengunggah = false;
   bool _menyimpan = false;
@@ -152,6 +176,8 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
     _bobotCtrl.text = '${e?['bobot'] ?? 1}';
     _nomorCtrl.text = '${e?['nomor'] ?? widget.nomorBerikut}';
     _gambarUrl = e?['gambar_url'] as String?;
+    _tagCtrl.text = e?['tag'] as String? ?? '';
+    _pembahasanCtrl.text = e?['pembahasan'] as String? ?? '';
 
     final opsi = e?['opsi'];
     final kunci = e?['kunci'] as String?;
@@ -274,6 +300,8 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
       'opsi': opsi,
       'kunci': kunci,
       'bobot': double.tryParse(_bobotCtrl.text) ?? 1,
+      'tag': _tagCtrl.text.trim().isEmpty ? null : _tagCtrl.text.trim(),
+      'pembahasan': _pembahasanCtrl.text.trim().isEmpty ? null : _pembahasanCtrl.text.trim(),
     };
     try {
       if (widget.existing != null) {
@@ -318,11 +346,26 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
           const SizedBox(height: 12),
           TextField(controller: _teksCtrl, maxLines: 4, decoration: const InputDecoration(labelText: 'Teks Soal', border: OutlineInputBorder(), alignLabelWithHint: true)),
           const SizedBox(height: 12),
+          TextField(controller: _tagCtrl, decoration: const InputDecoration(labelText: 'Tag / Kategori (opsional, mis. Bab 1, HOTS)', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
           _blokGambar(),
           const SizedBox(height: 16),
           const Divider(),
           const SizedBox(height: 8),
           _formTipe(),
+          const SizedBox(height: 16),
+          const Divider(),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _pembahasanCtrl,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Pembahasan (opsional)',
+              helperText: 'Ditampilkan ke siswa setelah ujian selesai, hanya jika diizinkan di pengaturan jadwal.',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
         ],
       ),
     );

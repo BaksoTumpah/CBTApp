@@ -89,6 +89,7 @@ class _JadwalScreenState extends State<JadwalScreen> {
     final Set<String> kelasTerpilih = {};
     bool tampilSiswa = true;
     bool lihatNilai = true;
+    bool lihatPembahasan = false;
     DateTime mulai = DateTime.now();
     DateTime selesai = DateTime.now().add(const Duration(hours: 1));
 
@@ -131,6 +132,12 @@ class _JadwalScreenState extends State<JadwalScreen> {
                 title: const Text('Siswa boleh lihat nilai setelah selesai'),
                 value: lihatNilai,
                 onChanged: (v) => setS(() => lihatNilai = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Siswa boleh lihat pembahasan setelah selesai'),
+                value: lihatPembahasan,
+                onChanged: (v) => setS(() => lihatPembahasan = v),
               ),
               const SizedBox(height: 10),
               TextField(controller: durasi, decoration: const InputDecoration(labelText: 'Durasi (menit)'), keyboardType: TextInputType.number),
@@ -185,6 +192,7 @@ class _JadwalScreenState extends State<JadwalScreen> {
         'kelas_id': null,
         'tampil_siswa': tampilSiswa,
         'lihat_nilai': lihatNilai,
+        'lihat_pembahasan': lihatPembahasan,
         'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
         'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
         'mulai': mulai.toIso8601String(),
@@ -270,6 +278,69 @@ class _JadwalScreenState extends State<JadwalScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ujian susulan dibuat')));
   }
 
+  Future<void> _duplikatJadwal(Map<String, dynamic> r) async {
+    DateTime mulai = DateTime.now().add(const Duration(days: 7));
+    DateTime selesai = mulai.add(const Duration(hours: 2));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('Duplikat "${r['nama']}"'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Semua soal, kelas peserta, dan pengaturan jadwal ini akan disalin dengan waktu baru.', style: TextStyle(color: AppColors.sub, fontSize: 13)),
+            const SizedBox(height: 10),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Mulai'),
+              subtitle: Text(mulai.toString()),
+              trailing: const Icon(Icons.edit_calendar_outlined),
+              onTap: () async {
+                final d = await showDatePicker(context: ctx, initialDate: mulai, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 365)));
+                if (d == null) return;
+                final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(mulai));
+                if (t == null) return;
+                setS(() => mulai = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Selesai'),
+              subtitle: Text(selesai.toString()),
+              trailing: const Icon(Icons.edit_calendar_outlined),
+              onTap: () async {
+                final d = await showDatePicker(context: ctx, initialDate: selesai, firstDate: DateTime.now().subtract(const Duration(days: 1)), lastDate: DateTime.now().add(const Duration(days: 365)));
+                if (d == null) return;
+                final t = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(selesai));
+                if (t == null) return;
+                setS(() => selesai = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+              },
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Duplikat')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (!selesai.isAfter(mulai)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Waktu selesai harus setelah waktu mulai.')));
+      return;
+    }
+    try {
+      await Supa.client.rpc('duplikat_jadwal_ujian', params: {
+        'p_jadwal_id': r['id'],
+        'p_mulai': mulai.toIso8601String(),
+        'p_selesai': selesai.toIso8601String(),
+      });
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal berhasil diduplikat sebagai draf.')));
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return StaffScaffold(
@@ -335,6 +406,7 @@ class _JadwalScreenState extends State<JadwalScreen> {
                                   Wrap(spacing: 8, children: [
                                     OutlinedButton(onPressed: () => _togglePublikasi(r), child: Text(terbit ? 'Jadikan Draf' : 'Terbitkan')),
                                     OutlinedButton(onPressed: () => _buatSusulan(r['id'] as String), child: const Text('Ujian Susulan')),
+                                    OutlinedButton(onPressed: () => _duplikatJadwal(r), child: const Text('Duplikat')),
                                   ]),
                                 ]),
                               ),

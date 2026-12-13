@@ -33,7 +33,7 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
   Future<void> _muat() async {
     setState(() { _loading = true; _err = null; });
     try {
-      final r = await Supa.client.from('bank_soal').select('id, judul, created_at, mapel_id, mata_pelajaran(nama)').order('created_at', ascending: false);
+      final r = await Supa.client.from('bank_soal').select('id, judul, created_at, mapel_id, mata_pelajaran(nama), profil(nama)').order('created_at', ascending: false);
       final m = await Supa.client.from('mata_pelajaran').select('id, nama').order('nama');
       setState(() {
         _rows = List<Map<String, dynamic>>.from(r);
@@ -228,7 +228,7 @@ class _BankSoalScreenState extends State<BankSoalScreen> {
                                         Expanded(child: Text('${r['judul']}', style: const TextStyle(fontWeight: FontWeight.w700))),
                                         const Icon(Icons.chevron_right, color: AppColors.sub),
                                       ]),
-                                      Text('${r['mata_pelajaran']?['nama'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
+                                      Text('${r['mata_pelajaran']?['nama'] ?? '-'} · dibuat oleh ${r['profil']?['nama'] ?? '-'}', style: const TextStyle(color: AppColors.sub, fontSize: 12.5)),
                                       const SizedBox(height: 10),
                                       Wrap(spacing: 8, children: [
                                         OutlinedButton.icon(

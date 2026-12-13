@@ -49,6 +49,8 @@ create table if not exists soal (
   opsi jsonb,          -- bentuk tergantung tipe, lihat catatan di hitung_nilai_sesi
   kunci text,          -- jawaban benar / rubrik (TIDAK boleh terbaca siswa — lihat RLS)
   bobot numeric not null default 1,
+  tag text,            -- kategori/tag bebas, mis. "Bab 1, HOTS"
+  pembahasan text,     -- opsional, ditampilkan ke siswa setelah ujian jika jadwal mengizinkan
   created_at timestamptz not null default now()
 );
 create index if not exists idx_soal_bank on soal(bank_id);
@@ -66,6 +68,7 @@ create table if not exists jadwal_ujian (
   batas_pelanggaran int not null default 3,
   tampil_siswa boolean not null default true, -- false = draf, belum terlihat siswa walau sudah masuk rentang waktu
   lihat_nilai boolean not null default true, -- apakah siswa boleh melihat nilai akhir setelah selesai
+  lihat_pembahasan boolean not null default false, -- apakah siswa boleh melihat pembahasan setelah selesai
   created_at timestamptz not null default now()
 );
 create index if not exists idx_jadwal_kelas on jadwal_ujian(kelas_id);
@@ -168,6 +171,7 @@ create table if not exists pengaturan_sekolah (
   logo_url text,
   longgarkan boolean not null default false,
   urutan_soal text not null default 'acak' check (urutan_soal in ('acak','urut')),
+  semester text not null default 'ganjil' check (semester in ('ganjil','genap')),
   check (id = 1)
 );
 insert into pengaturan_sekolah (id) values (1) on conflict (id) do nothing;
@@ -184,6 +188,12 @@ alter table soal add constraint soal_tipe_check check (tipe in ('pilihan_ganda',
 drop function if exists reset_password_acak_pengguna(uuid);
 alter table token_ujian drop column if exists jadwal_id;
 drop function if exists status_token_jadwal(uuid);
+alter table soal add column if not exists tag text;
+alter table soal add column if not exists pembahasan text;
+alter table jadwal_ujian add column if not exists lihat_pembahasan boolean not null default false;
+alter table pengaturan_sekolah add column if not exists semester text not null default 'ganjil';
+alter table pengaturan_sekolah drop constraint if exists pengaturan_sekolah_semester_check;
+alter table pengaturan_sekolah add constraint pengaturan_sekolah_semester_check check (semester in ('ganjil','genap'));
 
 create or replace function peran_saya() returns text
 language sql stable security definer set search_path = public, extensions as $$
@@ -471,6 +481,27 @@ begin
   where id = p_sesi_id and siswa_id = auth.uid() and status = 'berlangsung';
 end; $$;
 
+create or replace function pembahasan_sesi(p_sesi_id uuid)
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare v_sesi sesi_ujian; v_jadwal jadwal_ujian; v_hasil jsonb;
+begin
+  select * into v_sesi from sesi_ujian where id = p_sesi_id and siswa_id = auth.uid();
+  if v_sesi is null then raise exception 'Sesi tidak ditemukan'; end if;
+  if v_sesi.status = 'berlangsung' then raise exception 'Ujian belum selesai'; end if;
+  select * into v_jadwal from jadwal_ujian where id = v_sesi.jadwal_id;
+  if not coalesce(v_jadwal.lihat_pembahasan, false) then
+    raise exception 'Pembahasan tidak diizinkan untuk ujian ini';
+  end if;
+  select jsonb_agg(jsonb_build_object(
+    'nomor', s.nomor, 'teks', s.teks, 'gambar_url', s.gambar_url, 'tipe', s.tipe, 'opsi', s.opsi,
+    'kunci', s.kunci, 'pembahasan', s.pembahasan, 'jawaban_siswa', j.jawaban, 'skor', j.skor
+  ) order by s.nomor) into v_hasil
+  from soal s
+  left join jawaban j on j.soal_id = s.id and j.sesi_id = p_sesi_id
+  where s.bank_id = v_jadwal.bank_id;
+  return coalesce(v_hasil, '[]'::jsonb);
+end; $$;
+
 create or replace function trg_hitung_nilai_sesi()
 returns trigger language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -546,6 +577,21 @@ begin
   delete from sesi_ujian where jadwal_id = p_jadwal_id and siswa_id = p_siswa_id and status = 'didiskualifikasi';
 end; $$;
 
+create or replace function duplikat_jadwal_ujian(p_jadwal_id uuid, p_mulai timestamptz, p_selesai timestamptz)
+returns uuid language plpgsql security definer set search_path = public, extensions as $$
+declare v_src jadwal_ujian; v_baru uuid;
+begin
+  if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  select * into v_src from jadwal_ujian where id = p_jadwal_id;
+  if v_src is null then raise exception 'Jadwal tidak ditemukan'; end if;
+  insert into jadwal_ujian (nama, mapel_id, bank_id, durasi_menit, mulai, selesai, kelas_id, acak_soal, batas_pelanggaran, tampil_siswa, lihat_nilai, lihat_pembahasan)
+  values (v_src.nama || ' (salinan)', v_src.mapel_id, v_src.bank_id, v_src.durasi_menit, p_mulai, p_selesai, v_src.kelas_id, v_src.acak_soal, v_src.batas_pelanggaran, false, v_src.lihat_nilai, v_src.lihat_pembahasan)
+  returning id into v_baru;
+  insert into jadwal_kelas (jadwal_id, kelas_id)
+  select v_baru, kelas_id from jadwal_kelas where jadwal_id = p_jadwal_id;
+  return v_baru;
+end; $$;
+
 create or replace function daftar_siswa_kelas(p_kelas_id uuid default null)
 returns table (id uuid, nama text, nisn_nip text)
 language sql stable security definer set search_path = public, extensions as $$
@@ -554,6 +600,16 @@ language sql stable security definer set search_path = public, extensions as $$
     and (p_kelas_id is null or kelas_id = p_kelas_id)
   order by nama;
 $$;
+
+create or replace function naikkan_kelas_massal(p_dari_kelas uuid, p_ke_kelas uuid)
+returns int language plpgsql security definer set search_path = public, extensions as $$
+declare v_jumlah int;
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  update profil set kelas_id = p_ke_kelas where peran = 'siswa' and kelas_id = p_dari_kelas and not is_hidden;
+  get diagnostics v_jumlah = row_count;
+  return v_jumlah;
+end; $$;
 
 create or replace function rekap_nilai_jadwal(p_jadwal_id uuid)
 returns table (nama text, nisn_nip text, kelas text, status text, nilai numeric, selesai timestamptz)

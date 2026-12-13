@@ -14,7 +14,9 @@ import '../screens/staff/siak_screen.dart';
 import '../screens/staff/token_screen.dart';
 import '../screens/staff/pengaturan_screen.dart';
 import '../screens/staff/pengguna_screen.dart';
+import '../screens/staff/backup_screen.dart';
 import '../screens/ganti_password_screen.dart';
+import '../screens/akun_screen.dart';
 import 'about_dialog.dart';
 import 'app_logo.dart';
 
@@ -101,8 +103,10 @@ class StaffDrawer extends StatelessWidget {
             if (admin) item(Icons.sync_outlined, 'Sinkronisasi SIAK', SiakScreen(profil: profil)),
             if (admin) item(Icons.vpn_key_outlined, 'Token Ujian', TokenScreen(profil: profil)),
             if (admin) item(Icons.settings_outlined, 'Pengaturan Ujian', PengaturanScreen(profil: profil)),
+            if (admin) item(Icons.backup_outlined, 'Backup Data', BackupScreen(profil: profil)),
             if (admin) item(Icons.manage_accounts_outlined, 'Pengguna', PenggunaScreen(profil: profil)),
             const Divider(),
+            item(Icons.account_circle_outlined, 'Profil Saya', AkunScreen(profil: profil)),
             item(Icons.lock_outline, 'Ganti Password', const GantiPasswordScreen()),
             ListTile(
               leading: const Icon(Icons.info_outline, size: 20),
