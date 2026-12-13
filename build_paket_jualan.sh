@@ -20,6 +20,7 @@ cp pubspec.yaml "$OUT/$D1/"
 cp analysis_options.yaml "$OUT/$D1/"
 cp .gitignore "$OUT/$D1/"
 cp -r .github "$OUT/$D1/.github"
+cp -r native_android "$OUT/$D1/native_android"
 
 echo "==> Mengganti nama aplikasi ke 'CBT Sekolah'..."
 sed -i "s/defaultValue: 'CBTSmansa Demo'/defaultValue: 'CBT Sekolah'/" "$OUT/$D1/lib/config.dart"

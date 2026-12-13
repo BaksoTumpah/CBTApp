@@ -6,16 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
-import android.speech.tts.TextToSpeech
-import java.util.Locale
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,9 +31,8 @@ class MainActivity : FlutterActivity() {
     private var pengirimFokus: EventChannel.EventSink? = null
     private var modeUjianAktif = false
     private var keluarDiizinkan = false
-    private var nadaSirine: ToneGenerator? = null
-    private var tts: TextToSpeech? = null
-    private var ttsSiap = false
+    private var pemutarSirine: MediaPlayer? = null
+    private var pemutarPeringatan: MediaPlayer? = null
 
     private val daftarAksesibilitasAman = setOf(
         "com.google.android.marvin.talkback",
@@ -164,8 +161,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
-        try { nadaSirine?.release() } catch (_: Exception) {}
+        try { pemutarSirine?.release() } catch (_: Exception) {}
+        try { pemutarPeringatan?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -192,7 +189,8 @@ class MainActivity : FlutterActivity() {
         modeUjianAktif = false
         keluarDiizinkan = true
         hentikanSirine()
-        try { tts?.stop() } catch (_: Exception) {}
+        try { pemutarPeringatan?.let { if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}
+        pemutarPeringatan = null
         try { stopLockTask() } catch (_: Exception) {}
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         tampilkanBarSistem()
@@ -256,68 +254,65 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // Bunyi sekali saja, sekeras mungkin (bukan nada alarm bawaan HP yang dipilih pengguna
-    // dan bisa lemah/senyap) — persis seperti peringatan pelanggaran di ExamBrowser.
-    private fun bunyikanSirine() {
+    // Putar berkas suara bawaan aplikasi (res/raw) sekali saja di stream ALARM volume
+    // maksimal. Dipakai untuk sirine & peringatan keluar supaya tidak bergantung pada
+    // nada alarm bawaan HP (bisa lemah/beda-beda) atau mesin text-to-speech HP (ada HP
+    // yang tidak punya/tidak aktif TTS-nya) — berkas suaranya sudah ikut dibundel di APK.
+    private fun putarSuara(namaRaw: String, simpanKe: (MediaPlayer?) -> Unit) {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
-            try { nadaSirine?.release() } catch (_: Exception) {}
-            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
-            tg.startTone(ToneGenerator.TONE_CDMA_ABBR_ALERT, 1500)
-            nadaSirine = tg
-            try {
-                val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                if (getar.hasVibrator()) {
-                    getar.vibrate(VibrationEffect.createOneShot(1200, VibrationEffect.DEFAULT_AMPLITUDE))
-                }
-            } catch (_: Exception) {}
+            val resId = resources.getIdentifier(namaRaw, "raw", packageName)
+            if (resId == 0) return
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            val afd = resources.openRawResourceFd(resId)
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.isLooping = false
+            mp.setOnCompletionListener { it.release() }
+            mp.prepare()
+            mp.start()
+            simpanKe(mp)
+        } catch (_: Exception) {}
+    }
+
+    // Bunyi sekali saja, sekeras mungkin — persis seperti peringatan pelanggaran di ExamBrowser.
+    private fun bunyikanSirine() {
+        try { pemutarSirine?.release() } catch (_: Exception) {}
+        pemutarSirine = null
+        putarSuara("sirine_pelanggaran") { pemutarSirine = it }
+        try {
+            val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (getar.hasVibrator()) {
+                getar.vibrate(VibrationEffect.createOneShot(1200, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
         } catch (_: Exception) {}
     }
 
     private fun hentikanSirine() {
         try {
-            nadaSirine?.let {
-                it.stopTone()
-                it.release()
-            }
+            pemutarSirine?.let { if (it.isPlaying) it.stop(); it.release() }
         } catch (_: Exception) {}
-        nadaSirine = null
+        pemutarSirine = null
         try {
             val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             getar.cancel()
         } catch (_: Exception) {}
     }
 
-    // Peringatan suara (text-to-speech) saat siswa keluar dari aplikasi ujian, persis seperti
-    // notifikasi suara ExamBrowser — diucapkan sekali, volume alarm maksimal.
+    // Peringatan suara saat siswa keluar dari aplikasi ujian — diputar sekali, volume
+    // alarm maksimal, pakai berkas suara bawaan (bukan TTS bawaan HP).
     private fun ucapkanPeringatanKeluar() {
-        try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
-            val teks = "Peringatan. Anda telah keluar dari aplikasi ujian. Segera kembali."
-            if (tts == null) {
-                tts = TextToSpeech(this) { status ->
-                    ttsSiap = status == TextToSpeech.SUCCESS
-                    if (ttsSiap) {
-                        tts?.language = Locale("id", "ID")
-                        ucapkanSekarang(teks)
-                    }
-                }
-            } else if (ttsSiap) {
-                ucapkanSekarang(teks)
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun ucapkanSekarang(teks: String) {
-        try {
-            val params = Bundle()
-            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
-            tts?.speak(teks, TextToSpeech.QUEUE_FLUSH, params, "cbt_peringatan_keluar")
-        } catch (_: Exception) {}
+        try { pemutarPeringatan?.release() } catch (_: Exception) {}
+        pemutarPeringatan = null
+        putarSuara("peringatan_keluar") { pemutarPeringatan = it }
     }
 
     private fun verifikasiTandaTangan(harapan: String): Boolean {
