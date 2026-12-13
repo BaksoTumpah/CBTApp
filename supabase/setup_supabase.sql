@@ -268,6 +268,32 @@ exception when others then
   raise notice 'Lewati penjadwalan pg_cron (ekstensi pg_cron belum aktif): %', sqlerrm;
 end $$;
 
+-- Dipanggil aplikasi (menu Token Ujian) untuk tahu apakah rotasi otomatis benar-benar
+-- aktif (ekstensi pg_cron terpasang DAN jadwalnya berhasil dibuat), supaya admin diberi
+-- tahu dengan jelas kalau rotasi otomatis belum berjalan dan token harus diganti manual.
+create or replace function status_cron_rotasi()
+returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare v_ada boolean := false; v_terakhir timestamptz;
+begin
+  if peran_saya() not in ('admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  begin
+    select exists(select 1 from cron.job where jobname = 'putar-token-ujian' and active) into v_ada;
+  exception when others then
+    return jsonb_build_object('aktif', false);
+  end;
+  if v_ada then
+    begin
+      select max(jrd.end_time) into v_terakhir
+      from cron.job_run_details jrd
+      join cron.job j on j.jobid = jrd.jobid
+      where j.jobname = 'putar-token-ujian';
+    exception when others then
+      v_terakhir := null;
+    end;
+  end if;
+  return jsonb_build_object('aktif', v_ada, 'terakhir_jalan', v_terakhir);
+end; $$;
+
 create or replace function jadwal_cocok_kelas(p_jadwal_id uuid, p_kelas_id uuid)
 returns boolean language sql stable security definer set search_path = public, extensions as $$
   select case

@@ -41,7 +41,7 @@ Cara mengambilnya:
 4. **JANGAN** menyalin kunci yang bertuliskan **secret** (`sb_secret_...`) atau **service_role**. Kunci itu beda fungsi, dan kalau bocor bisa membahayakan seluruh data. Yang dipakai aplikasi CBT HANYA publishable/anon key.
 [GAMBAR: halaman Project Settings → API Keys menampilkan Project URL, publishable/anon key, dan secret key yang berbeda]
 
-Sekarang Anda sudah punya 2 nilai penting: `SUPABASE_URL` dan `SUPABASE_ANON_KEY`. Simpan dulu, akan dipakai lagi di `docs/02_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md`.
+Sekarang Anda sudah punya 2 nilai penting: `SUPABASE_URL` dan `SUPABASE_ANON_KEY`. Simpan dulu, akan dipakai lagi di `docs/03_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md`.
 
 ## Langkah 4 — Jalankan Skrip Database (Membuat Semua Tabel Otomatis)
 
@@ -59,11 +59,13 @@ Sekarang Anda sudah punya 2 nilai penting: `SUPABASE_URL` dan `SUPABASE_ANON_KEY
 
 ## Langkah 5 — Hubungkan ke Aplikasi (Lanjut ke Panduan Berikutnya)
 
-Dua nilai dari Langkah 3 (`SUPABASE_URL` dan `SUPABASE_ANON_KEY`) sekarang dipasangkan ke GitHub supaya proses pembuatan aplikasi (build) otomatis bisa memakainya. Buka `docs/02_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md` dan lanjutkan dari sana — jangan tutup catatan yang berisi 2 nilai tadi.
+Dua nilai dari Langkah 3 (`SUPABASE_URL` dan `SUPABASE_ANON_KEY`) sekarang dipasangkan ke GitHub supaya proses pembuatan aplikasi (build) otomatis bisa memakainya. Buka `docs/03_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md` dan lanjutkan dari sana — jangan tutup catatan yang berisi 2 nilai tadi.
+
+**Opsional tapi disarankan:** sebelum lanjut, buka `docs/02_PANDUAN_AKTIFKAN_PG_CRON.md` untuk mengaktifkan rotasi token ujian otomatis. Boleh dilewati dulu dan dikerjakan belakangan — token ujian tetap bisa dipakai manual tanpa ini.
 
 ## Langkah 6 — Login Pertama Kali di Aplikasi
 
-Setelah aplikasi jadi (lihat panduan 02), buka aplikasinya, login dengan akun bawaan:
+Setelah aplikasi jadi (lihat panduan 03), buka aplikasinya, login dengan akun bawaan:
 - NISN/NIP: `superadmin`
 - Password: `superadmin123`
 

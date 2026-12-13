@@ -227,7 +227,7 @@ Setelah 4 secret ini terisi, SETIAP build APK berikutnya otomatis ditandatangani
    - **Artifact macOS (unsigned)** → file `.dmg`, belum ditandatangani Apple (hanya muncul kalau pekerjaan macOS tidak dimatikan).
 [GAMBAR: halaman ringkasan run GitHub Actions dengan daftar artifact siap diunduh]
 
-Cara memasang masing-masing file hasil build ke perangkat (termasuk cara mengatasi peringatan "aplikasi tidak dikenal" di Windows/macOS, dan cara memasang `.ipa` di iOS tanpa Play Store/App Store) ada lengkap di `docs/05_PANDUAN_INSTAL_SEMUA_PERANGKAT.md`.
+Cara memasang masing-masing file hasil build ke perangkat (termasuk cara mengatasi peringatan "aplikasi tidak dikenal" di Windows/macOS, dan cara memasang `.ipa` di iOS tanpa Play Store/App Store) ada lengkap di `docs/06_PANDUAN_INSTAL_SEMUA_PERANGKAT.md`.
 
 ## Langkah 8 — Build Otomatis di Masa Depan
 

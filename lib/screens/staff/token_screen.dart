@@ -18,13 +18,24 @@ class _TokenScreenState extends State<TokenScreen> {
   String? _kode;
   String? _err;
   bool _proses = false;
+  bool? _cronAktif;
   Timer? _timerPutar;
 
   @override
   void initState() {
     super.initState();
     _muat();
+    _cekCron();
     _timerPutar = Timer.periodic(const Duration(minutes: 1), (_) => _putarOtomatis());
+  }
+
+  Future<void> _cekCron() async {
+    try {
+      final r = await Supa.client.rpc('status_cron_rotasi') as Map<String, dynamic>;
+      if (mounted) setState(() => _cronAktif = r['aktif'] == true);
+    } catch (_) {
+      if (mounted) setState(() => _cronAktif = false);
+    }
   }
 
   @override
@@ -60,6 +71,7 @@ class _TokenScreenState extends State<TokenScreen> {
     try {
       final kode = await Supa.client.rpc('buka_token_ujian') as String;
       setState(() { _aktif = true; _kode = kode; _proses = false; });
+      _cekCron();
     } catch (e) {
       setState(() => _proses = false);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
@@ -72,6 +84,7 @@ class _TokenScreenState extends State<TokenScreen> {
       final kode = await Supa.client.rpc('buka_token_ujian') as String;
       setState(() { _aktif = true; _kode = kode; _proses = false; });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Token baru dibuat')));
+      _cekCron();
     } catch (e) {
       setState(() => _proses = false);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal: $e')));
@@ -154,12 +167,35 @@ class _TokenScreenState extends State<TokenScreen> {
                                   child: const Text('Buka Token'),
                                 ),
                               ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Token otomatis berganti tiap 30 menit selagi aktif.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: AppColors.sub, fontSize: 12),
-                            ),
+                            if (_aktif) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: (_cronAktif == true ? AppColors.good : AppColors.bad).withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Icon(_cronAktif == true ? Icons.autorenew : Icons.info_outline,
+                                      size: 16, color: _cronAktif == true ? AppColors.good : AppColors.bad),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      _cronAktif == null
+                                          ? 'Memeriksa status rotasi otomatis...'
+                                          : _cronAktif == true
+                                              ? 'Rotasi otomatis aktif — token berganti tiap 30 menit.'
+                                              : 'Rotasi otomatis belum aktif (pg_cron belum diaktifkan). Token tetap bisa dipakai, ganti manual pakai tombol di atas.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          color: _cronAktif == true ? AppColors.good : AppColors.bad,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ]),
+                              ),
+                            ],
                           ]),
                         ),
                       ),

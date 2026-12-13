@@ -1,6 +1,6 @@
 # Panduan Instalasi di Semua Perangkat
 
-Setiap kali ada pembaruan, empat berkas instalasi dibuat otomatis lewat GitHub Actions: `.apk` (Android), `.exe` (Windows), `.ipa` (iOS), dan `.dmg` (macOS). Unduh dari tab **Actions → Artifacts** pada repository, sesuai panduan di `docs/02_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md`.
+Setiap kali ada pembaruan, empat berkas instalasi dibuat otomatis lewat GitHub Actions: `.apk` (Android), `.exe` (Windows), `.ipa` (iOS), dan `.dmg` (macOS). Unduh dari tab **Actions → Artifacts** pada repository, sesuai panduan di `docs/03_PANDUAN_UPLOAD_GITHUB_DAN_BUILD.md`.
 
 ## Android (.apk)
 1. Salin berkas `.apk` ke HP, atau unduh langsung lewat browser HP.
