@@ -144,7 +144,6 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
   final _bobotCtrl = TextEditingController(text: '1');
   final _nomorCtrl = TextEditingController();
   final _tagCtrl = TextEditingController();
-  final _pembahasanCtrl = TextEditingController();
   String? _gambarUrl;
   bool _mengunggah = false;
   bool _menyimpan = false;
@@ -177,7 +176,6 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
     _nomorCtrl.text = '${e?['nomor'] ?? widget.nomorBerikut}';
     _gambarUrl = e?['gambar_url'] as String?;
     _tagCtrl.text = e?['tag'] as String? ?? '';
-    _pembahasanCtrl.text = e?['pembahasan'] as String? ?? '';
 
     final opsi = e?['opsi'];
     final kunci = e?['kunci'] as String?;
@@ -301,7 +299,6 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
       'kunci': kunci,
       'bobot': double.tryParse(_bobotCtrl.text) ?? 1,
       'tag': _tagCtrl.text.trim().isEmpty ? null : _tagCtrl.text.trim(),
-      'pembahasan': _pembahasanCtrl.text.trim().isEmpty ? null : _pembahasanCtrl.text.trim(),
     };
     try {
       if (widget.existing != null) {
@@ -353,19 +350,6 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
           const Divider(),
           const SizedBox(height: 8),
           _formTipe(),
-          const SizedBox(height: 16),
-          const Divider(),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _pembahasanCtrl,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Pembahasan (opsional)',
-              helperText: 'Ditampilkan ke siswa setelah ujian selesai, hanya jika diizinkan di pengaturan jadwal.',
-              border: OutlineInputBorder(),
-              alignLabelWithHint: true,
-            ),
-          ),
         ],
       ),
     );

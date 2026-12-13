@@ -89,7 +89,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
     final Set<String> kelasTerpilih = {};
     bool tampilSiswa = true;
     bool lihatNilai = true;
-    bool lihatPembahasan = false;
     DateTime mulai = DateTime.now();
     DateTime selesai = DateTime.now().add(const Duration(hours: 1));
 
@@ -132,12 +131,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
                 title: const Text('Siswa boleh lihat nilai setelah selesai'),
                 value: lihatNilai,
                 onChanged: (v) => setS(() => lihatNilai = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Siswa boleh lihat pembahasan setelah selesai'),
-                value: lihatPembahasan,
-                onChanged: (v) => setS(() => lihatPembahasan = v),
               ),
               const SizedBox(height: 10),
               TextField(controller: durasi, decoration: const InputDecoration(labelText: 'Durasi (menit)'), keyboardType: TextInputType.number),
@@ -192,7 +185,6 @@ class _JadwalScreenState extends State<JadwalScreen> {
         'kelas_id': null,
         'tampil_siswa': tampilSiswa,
         'lihat_nilai': lihatNilai,
-        'lihat_pembahasan': lihatPembahasan,
         'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
         'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
         'mulai': mulai.toIso8601String(),

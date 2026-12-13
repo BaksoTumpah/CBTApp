@@ -6,7 +6,6 @@ import '../services/auth_service.dart';
 import 'login_screen.dart';
 import 'konfirmasi_ujian_screen.dart';
 import 'akun_screen.dart';
-import 'pembahasan_screen.dart';
 
 class SiswaHomeScreen extends StatefulWidget {
   final Profil profil;
@@ -46,7 +45,7 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
           .order('mulai');
       final riwayat = await Supa.client
           .from('sesi_ujian')
-          .select('id, status, nilai, selesai, jadwal_ujian(nama, lihat_nilai, lihat_pembahasan)')
+          .select('id, status, nilai, selesai, jadwal_ujian(nama, lihat_nilai)')
           .eq('siswa_id', widget.profil.id)
           .order('mulai', ascending: false)
           .limit(20);
@@ -147,17 +146,13 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
                   ..._riwayat.map((s) {
                     final jdw = s['jadwal_ujian'] as Map<String, dynamic>?;
                     final bolehLihatNilai = jdw?['lihat_nilai'] != false;
-                    final bolehPembahasan = jdw?['lihat_pembahasan'] == true && s['status'] != 'berlangsung';
                     final nilaiTeks = !bolehLihatNilai ? 'Disembunyikan' : (s['nilai'] != null ? '${s['nilai']}' : '-');
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
                         title: Text('${jdw?['nama'] ?? '-'}'),
-                        subtitle: Text((s['status'] == 'selesai' ? 'Selesai' : s['status'] == 'didiskualifikasi' ? 'Didiskualifikasi' : 'Berlangsung') + (bolehPembahasan ? ' · ketuk untuk lihat pembahasan' : '')),
+                        subtitle: Text(s['status'] == 'selesai' ? 'Selesai' : s['status'] == 'didiskualifikasi' ? 'Didiskualifikasi' : 'Berlangsung'),
                         trailing: Text(nilaiTeks, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        onTap: bolehPembahasan
-                            ? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PembahasanScreen(sesiId: s['id'] as String, judul: '${jdw?['nama'] ?? ''}')))
-                            : null,
                       ),
                     );
                   }),
