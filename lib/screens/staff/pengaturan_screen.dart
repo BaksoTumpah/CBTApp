@@ -16,7 +16,6 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
   String _urutan = 'acak';
   String _semester = 'ganjil';
   bool _loading = true;
-  final _namaSekolahCtrl = TextEditingController();
   final _tahunAjaranCtrl = TextEditingController();
 
   @override
@@ -31,7 +30,6 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
       _longgar = (r?['longgarkan'] as bool?) ?? false;
       _urutan = (r?['urutan_soal'] as String?) ?? 'acak';
       _semester = (r?['semester'] as String?) ?? 'ganjil';
-      _namaSekolahCtrl.text = (r?['nama_sekolah'] as String?) ?? '';
       _tahunAjaranCtrl.text = (r?['tahun_aktif'] as String?) ?? '';
       _loading = false;
     });
@@ -39,11 +37,10 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
 
   Future<void> _simpanTahunAjaran() async {
     await Supa.client.from('pengaturan_sekolah').update({
-      'nama_sekolah': _namaSekolahCtrl.text.trim(),
       'tahun_aktif': _tahunAjaranCtrl.text.trim(),
       'semester': _semester,
     }).eq('id', 1);
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan sekolah disimpan')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan tahun ajaran disimpan')));
   }
 
   Future<void> _simpanLonggar(bool v) async {
@@ -85,10 +82,8 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      const Text('Profil Sekolah & Tahun Ajaran', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                      const Text('Tahun Ajaran & Semester', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                       const SizedBox(height: 12),
-                      TextField(controller: _namaSekolahCtrl, decoration: const InputDecoration(labelText: 'Nama Sekolah', border: OutlineInputBorder())),
-                      const SizedBox(height: 10),
                       TextField(controller: _tahunAjaranCtrl, decoration: const InputDecoration(labelText: 'Tahun Ajaran (mis. 2026/2027)', border: OutlineInputBorder())),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(

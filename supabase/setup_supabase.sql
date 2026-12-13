@@ -164,7 +164,6 @@ insert into siak_pengaturan (id) values (1) on conflict (id) do nothing;
 
 create table if not exists pengaturan_sekolah (
   id int primary key default 1,
-  nama_sekolah text not null default 'SMA Negeri 1 Negara',
   tahun_aktif text not null default '2026/2027',
   logo_url text,
   longgarkan boolean not null default false,
@@ -189,6 +188,7 @@ drop function if exists status_token_jadwal(uuid);
 alter table soal add column if not exists tag text;
 alter table soal drop column if exists pembahasan;
 alter table jadwal_ujian drop column if exists lihat_pembahasan;
+alter table pengaturan_sekolah drop column if exists nama_sekolah;
 drop function if exists pembahasan_sesi(uuid);
 alter table pengaturan_sekolah add column if not exists semester text not null default 'ganjil';
 alter table pengaturan_sekolah drop constraint if exists pengaturan_sekolah_semester_check;

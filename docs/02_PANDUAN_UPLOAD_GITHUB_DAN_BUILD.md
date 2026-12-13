@@ -93,6 +93,20 @@ GitHub tidak lagi menerima password akun biasa untuk upload lewat Command Prompt
 7. Tunggu sampai proses upload selesai (akan terlihat progress persentase). Kalau tidak ada tulisan error merah di akhir, berarti berhasil.
 8. Buka kembali halaman repository Anda di browser, refresh, pastikan semua folder termasuk `.github` sudah terlihat.
 
+## Langkah 3B — Ganti Nama Aplikasi / Nama Sekolah (Opsional)
+
+Nama sekolah yang tampil di layar login dan judul aplikasi diambil otomatis dari satu baris kode, bukan diisi lewat menu di dalam aplikasi.
+
+1. Di halaman repository Anda di GitHub, buka folder `lib`, klik berkas `config.dart`.
+2. Klik ikon pensil (Edit) di pojok kanan atas tampilan berkas.
+3. Cari baris:
+   ```
+   static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'CBTSmansa Demo');
+   ```
+4. Ganti tulisan `CBTSmansa Demo` di antara tanda kutip dengan nama sekolah Anda, misalnya `SMA Negeri 1 Negara`.
+5. Scroll ke bawah, klik **Commit changes**.
+6. Build aplikasi berikutnya (Langkah 6) akan otomatis memakai nama baru ini di layar login dan judul aplikasi.
+
 ## Langkah 4 — Pasang 2 Secret dari Supabase
 
 Dua nilai `SUPABASE_URL` dan `SUPABASE_ANON_KEY` yang sudah Anda catat dari `docs/01_PANDUAN_SETUP_SUPABASE.md` dipasang di sini supaya proses build otomatis bisa memakainya:
