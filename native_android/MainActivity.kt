@@ -6,15 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
-import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.MediaPlayer
-import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,7 +33,9 @@ class MainActivity : FlutterActivity() {
     private var pengirimFokus: EventChannel.EventSink? = null
     private var modeUjianAktif = false
     private var keluarDiizinkan = false
-    private var pemutarSirine: MediaPlayer? = null
+    private var nadaSirine: ToneGenerator? = null
+    private var tts: TextToSpeech? = null
+    private var ttsSiap = false
 
     private val daftarAksesibilitasAman = setOf(
         "com.google.android.marvin.talkback",
@@ -73,6 +76,21 @@ class MainActivity : FlutterActivity() {
             packageManager.getApplicationLabel(info).toString()
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    // Aplikasi bawaan Android (sistem/pabrikan HP), bukan aplikasi pihak ketiga yang diinstal
+    // pengguna. Aplikasi bawaan diabaikan dari pemeriksaan floating/aksesibilitas, karena
+    // beberapa merek HP punya aplikasi/layanan bawaan bernama mirip kata kunci mencurigakan
+    // (mis. asisten digital bawaan) tapi bukan aplikasi contekan.
+    private fun aplikasiSistem(paket: String): Boolean {
+        return try {
+            val info = packageManager.getApplicationInfo(paket, 0)
+            val flags = info.flags
+            (flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                (flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -141,7 +159,14 @@ class MainActivity : FlutterActivity() {
         super.onStop()
         if (modeUjianAktif && !keluarDiizinkan) {
             bunyikanSirine()
+            ucapkanPeringatanKeluar()
         }
+    }
+
+    override fun onDestroy() {
+        try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+        try { nadaSirine?.release() } catch (_: Exception) {}
+        super.onDestroy()
     }
 
     override fun onBackPressed() {
@@ -167,6 +192,7 @@ class MainActivity : FlutterActivity() {
         modeUjianAktif = false
         keluarDiizinkan = true
         hentikanSirine()
+        try { tts?.stop() } catch (_: Exception) {}
         try { stopLockTask() } catch (_: Exception) {}
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         tampilkanBarSistem()
@@ -230,30 +256,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // Bunyi sekali saja, sekeras mungkin (bukan nada alarm bawaan HP yang dipilih pengguna
+    // dan bisa lemah/senyap) — persis seperti peringatan pelanggaran di ExamBrowser.
     private fun bunyikanSirine() {
         try {
-            if (pemutarSirine?.isPlaying == true) return
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
-            val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val mp = MediaPlayer()
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            mp.setDataSource(this, uri)
-            mp.isLooping = true
-            mp.prepare()
-            mp.start()
-            pemutarSirine = mp
+            try { nadaSirine?.release() } catch (_: Exception) {}
+            val tg = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            tg.startTone(ToneGenerator.TONE_CDMA_ABBR_ALERT, 1500)
+            nadaSirine = tg
             try {
                 val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
                 if (getar.hasVibrator()) {
-                    getar.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 300, 500), 0))
+                    getar.vibrate(VibrationEffect.createOneShot(1200, VibrationEffect.DEFAULT_AMPLITUDE))
                 }
             } catch (_: Exception) {}
         } catch (_: Exception) {}
@@ -261,15 +278,45 @@ class MainActivity : FlutterActivity() {
 
     private fun hentikanSirine() {
         try {
-            pemutarSirine?.let {
-                if (it.isPlaying) it.stop()
+            nadaSirine?.let {
+                it.stopTone()
                 it.release()
             }
         } catch (_: Exception) {}
-        pemutarSirine = null
+        nadaSirine = null
         try {
             val getar = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             getar.cancel()
+        } catch (_: Exception) {}
+    }
+
+    // Peringatan suara (text-to-speech) saat siswa keluar dari aplikasi ujian, persis seperti
+    // notifikasi suara ExamBrowser — diucapkan sekali, volume alarm maksimal.
+    private fun ucapkanPeringatanKeluar() {
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
+            val teks = "Peringatan. Anda telah keluar dari aplikasi ujian. Segera kembali."
+            if (tts == null) {
+                tts = TextToSpeech(this) { status ->
+                    ttsSiap = status == TextToSpeech.SUCCESS
+                    if (ttsSiap) {
+                        tts?.language = Locale("id", "ID")
+                        ucapkanSekarang(teks)
+                    }
+                }
+            } else if (ttsSiap) {
+                ucapkanSekarang(teks)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun ucapkanSekarang(teks: String) {
+        try {
+            val params = Bundle()
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+            tts?.speak(teks, TextToSpeech.QUEUE_FLUSH, params, "cbt_peringatan_keluar")
         } catch (_: Exception) {}
     }
 
@@ -356,7 +403,7 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
-    // aplikasi overlay dengan nama mencurigakan DAN izin overlay aktif
+    // aplikasi pihak ketiga (bukan bawaan Android) dengan nama mencurigakan DAN izin overlay aktif
     @Suppress("DEPRECATION")
     private fun periksaOverlay(): List<String> {
         val hasil = mutableListOf<String>()
@@ -366,6 +413,7 @@ class MainActivity : FlutterActivity() {
             val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
             for (info in aplikasi) {
                 if (info.packageName == packageName) continue
+                if (aplikasiSistem(info.packageName)) continue
                 val label = try { pm.getApplicationLabel(info).toString() } catch (_: Exception) { "" }
                 if (!cocokKataKunciMencurigakan(info.packageName) && !cocokKataKunciMencurigakan(label)) continue
                 try {
@@ -377,7 +425,7 @@ class MainActivity : FlutterActivity() {
         return hasil
     }
 
-    // layanan aksesibilitas dengan nama mencurigakan, kecuali yang ada di daftar aman
+    // layanan aksesibilitas pihak ketiga dengan nama mencurigakan, kecuali yang ada di daftar aman
     private fun periksaAksesibilitas(): List<String> {
         val hasil = mutableListOf<String>()
         try {
@@ -386,6 +434,7 @@ class MainActivity : FlutterActivity() {
                 for (bagian in nilai.split(":")) {
                     val paket = bagian.substringBefore("/")
                     if (paket.isBlank() || daftarAksesibilitasAman.contains(paket)) continue
+                    if (aplikasiSistem(paket)) continue
                     val label = labelAplikasi(paket)
                     if (cocokKataKunciMencurigakan(paket) || cocokKataKunciMencurigakan(label)) hasil.add(paket)
                 }

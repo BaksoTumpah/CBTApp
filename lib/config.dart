@@ -13,6 +13,9 @@ class Cfg {
 
   static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'CBTSmansa Demo');
 
+  // Nama sekolah yang tampil di layar login, terpisah dari nama aplikasi di atas.
+  static const namaSekolah = String.fromEnvironment('NAMA_SEKOLAH', defaultValue: 'SMA Negeri 1 Negara');
+
   static const authEmailDomain = 'cbtsmansa.local';
 
   static const waitingRoomMinSec = 1;
