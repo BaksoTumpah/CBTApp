@@ -127,6 +127,12 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
+  static Future<int> jumlahBelumSync(String sesiId) async {
+    final db = await open();
+    final r = await db.rawQuery('SELECT COUNT(*) c FROM jawaban_lokal WHERE sesi_id = ? AND synced = 0', [sesiId]);
+    return (r.first['c'] as int?) ?? 0;
+  }
+
   static Future<List<String>> sesiBelumSync() async {
     final db = await open();
     final rows = await db.rawQuery('SELECT DISTINCT sesi_id FROM jawaban_lokal WHERE synced = 0');

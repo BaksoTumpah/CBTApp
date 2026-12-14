@@ -35,6 +35,8 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
   Timer? _ticker;
   int _sisaDetik = 0;
   StreamSubscription<bool>? _fokusSub;
+  StreamSubscription<int>? _syncStatusSub;
+  int _belumSync = 0;
   int _jumlahKehilanganFokus = 0;
   Timer? _pemeriksaBerkala;
   int? _batasPelanggaran;
@@ -48,6 +50,9 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
     _conn = ConnectivityService()..start();
     _conn.onChange.listen((o) => setState(() => _online = o));
     _sync = SyncService(sesiId: widget.sesiId, connectivity: _conn)..start();
+    _syncStatusSub = _sync.statusBelumSync.listen((sisa) {
+      if (mounted) setState(() => _belumSync = sisa);
+    });
     KeamananService.tandaiUjianDimulai();
     _muat();
     _periksaIntegritas();
@@ -185,6 +190,8 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
     final raguFinal = ragu ?? ((_jawaban[soalId]?['ragu'] as int? ?? 0) == 1);
     await LocalDb.simpanJawaban(widget.sesiId, soalId, val, ragu: raguFinal);
     setState(() => _jawaban[soalId] = {'jawaban': val, 'ragu': raguFinal ? 1 : 0});
+    final sisa = await LocalDb.jumlahBelumSync(widget.sesiId);
+    if (mounted) setState(() => _belumSync = sisa);
   }
 
   Future<void> _selesai({bool auto = false}) async {
@@ -219,6 +226,7 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _ticker?.cancel();
     _fokusSub?.cancel();
+    _syncStatusSub?.cancel();
     _pemeriksaBerkala?.cancel();
     KeamananService.hentikanSirine();
     _sync.dispose();
@@ -243,6 +251,21 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
                 _online ? 'Online' : 'Offline — Tersimpan Lokal',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _online ? AppColors.good : AppColors.warn),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_belumSync == 0 ? Icons.cloud_done_rounded : Icons.cloud_upload_rounded,
+                      size: 15, color: _belumSync == 0 ? AppColors.good : AppColors.warn),
+                  const SizedBox(width: 5),
+                  Text(
+                    _belumSync == 0 ? 'Semua jawaban tersimpan di server' : '$_belumSync jawaban belum terkirim (aman di HP)',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _belumSync == 0 ? AppColors.good : AppColors.warn),
+                  ),
+                ],
               ),
             ),
             Padding(

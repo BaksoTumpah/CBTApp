@@ -11,6 +11,10 @@ class SyncService {
   Timer? _timer;
   bool _busy = false;
   final _rng = Random();
+  final _statusCtrl = StreamController<int>.broadcast();
+
+  /// Jumlah jawaban lokal sesi ini yang belum terkirim ke server. 0 = semua tersimpan di server.
+  Stream<int> get statusBelumSync => _statusCtrl.stream;
 
   SyncService({required this.sesiId, required this.connectivity});
 
@@ -21,16 +25,29 @@ class SyncService {
     connectivity.onChange.listen((online) {
       if (online) flush();
     });
+    _laporStatus();
   }
 
   Future<bool> flush() async {
-    if (_busy || !connectivity.online) return false;
+    if (_busy || !connectivity.online) {
+      await _laporStatus();
+      return false;
+    }
     _busy = true;
     try {
-      return await flushSesi(sesiId);
+      final hasil = await flushSesi(sesiId);
+      return hasil;
     } finally {
       _busy = false;
+      await _laporStatus();
     }
+  }
+
+  Future<void> _laporStatus() async {
+    try {
+      final sisa = await LocalDb.jumlahBelumSync(sesiId);
+      if (!_statusCtrl.isClosed) _statusCtrl.add(sisa);
+    } catch (_) {}
   }
 
   /// Kirim batch jawaban tersimpan lokal untuk satu sesi. Statis supaya bisa dipakai
@@ -59,5 +76,8 @@ class SyncService {
     }
   }
 
-  void dispose() => _timer?.cancel();
+  void dispose() {
+    _timer?.cancel();
+    _statusCtrl.close();
+  }
 }
