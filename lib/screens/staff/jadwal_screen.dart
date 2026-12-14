@@ -45,7 +45,7 @@ class _JadwalScreenState extends State<JadwalScreen> {
     try {
       final r = await Supa.client
           .from('jadwal_ujian')
-          .select('id, nama, mulai, selesai, tampil_siswa, kelas_id, kelas(nama), jadwal_kelas(kelas(nama))')
+          .select('id, nama, mulai, selesai, tampil_siswa, kelas_id, kelas!jadwal_ujian_kelas_id_fkey(nama), jadwal_kelas(kelas(nama))')
           .order('mulai', ascending: false);
       setState(() { _rows = List<Map<String, dynamic>>.from(r); _loading = false; });
     } catch (e) {
