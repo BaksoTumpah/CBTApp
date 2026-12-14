@@ -100,15 +100,20 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
   // Tombol darurat: hanya untuk HP yang tidak bisa keluar dari mode terkunci lewat
   // navigasi biasa. Tetap dicatat sebagai pelanggaran dan suara peringatan tetap berbunyi.
   Future<void> _keluarDarurat() async {
+    final sisa = await LocalDb.jumlahBelumSync(widget.sesiId);
+    if (!mounted) return;
     final konfirmasi = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Keluar dari Aplikasi Ujian?'),
-        content: const Text(
+        content: Text(
           'Tombol ini hanya untuk keadaan darurat kalau HP tidak bisa keluar dari mode terkunci lewat '
           'navigasi biasa. Keluar sekarang akan dicatat sebagai pelanggaran dan suara peringatan akan '
-          'tetap berbunyi. Jawaban yang sudah tersimpan tetap aman di HP ini dan akan tetap dicoba '
-          'dikirim ke server.',
+          'tetap berbunyi.\n\n'
+          '${sisa > 0 ? 'PERHATIAN: masih ada $sisa jawaban yang BELUM terkirim ke server (baru tersimpan di HP ini). '
+              'Jawaban itu tetap aman selama HP ini tidak dihapus datanya, dan aplikasi akan tetap mencoba '
+              'mengirimnya kalau dibuka lagi sebelum waktu ujian habis. Tetap yakin mau keluar sekarang?'
+              : 'Semua jawaban yang sudah diisi sudah tersimpan di server.'}',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
