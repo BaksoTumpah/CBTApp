@@ -30,6 +30,15 @@ class CbtApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: const _Gerbang(),
+      // Android 15+ (SDK 35+) wajibkan layar edge-to-edge: tanpa ini, menu/tombol paling
+      // bawah di tiap layar bisa ketutup navbar virtual (gesture bar / tombol 3 bar).
+      // Dipasang sekali di sini supaya berlaku ke semua layar, bukan ditambal satu-satu.
+      builder: (context, child) => SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }
