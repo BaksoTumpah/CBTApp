@@ -78,10 +78,110 @@ class _SoalScreenState extends State<SoalScreen> {
     return t.length > 80 ? '${t.substring(0, 80)}…' : t;
   }
 
+  Future<void> _pengaturanBobot() async {
+    if (_rows.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada soal di bank ini.')));
+      return;
+    }
+    final jenisAda = _rows.map((r) => r['tipe'] as String).toSet().toList();
+    String mode = 'sama_rata'; // sama_rata | custom_jenis
+    final sameCtrl = TextEditingController(text: '1');
+    final Map<String, TextEditingController> perJenisCtrl = {
+      for (final t in jenisAda) t: TextEditingController(text: '1'),
+    };
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Pengaturan Bobot Soal'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              RadioListTile<String>(
+                contentPadding: EdgeInsets.zero,
+                value: 'sama_rata',
+                groupValue: mode,
+                onChanged: (v) => setS(() => mode = v!),
+                title: const Text('Sama rata'),
+                subtitle: const Text('Semua soal di bank ini dapat bobot yang sama.', style: TextStyle(fontSize: 12)),
+              ),
+              if (mode == 'sama_rata')
+                Padding(
+                  padding: const EdgeInsets.only(left: 12, bottom: 8),
+                  child: TextField(
+                    controller: sameCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Bobot untuk semua soal', border: OutlineInputBorder(), isDense: true),
+                  ),
+                ),
+              RadioListTile<String>(
+                contentPadding: EdgeInsets.zero,
+                value: 'custom_jenis',
+                groupValue: mode,
+                onChanged: (v) => setS(() => mode = v!),
+                title: const Text('Custom per jenis soal'),
+                subtitle: const Text('Atur bobot berbeda untuk tiap jenis soal (mis. Esai lebih besar dari Pilihan Ganda).', style: TextStyle(fontSize: 12)),
+              ),
+              if (mode == 'custom_jenis')
+                Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Column(children: [
+                    for (final t in jenisAda)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(children: [
+                          Expanded(child: Text(kJenisSoal[t] ?? t, style: const TextStyle(fontSize: 13))),
+                          SizedBox(
+                            width: 70,
+                            child: TextField(
+                              controller: perJenisCtrl[t],
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                            ),
+                          ),
+                        ]),
+                      ),
+                  ]),
+                ),
+              const SizedBox(height: 4),
+              const Text(
+                'Nilai akhir tetap otomatis diskalakan ke 0-100 berdasarkan total bobot. '
+                'Bobot tiap soal masih bisa diubah manual lagi lewat layar edit soal setelah ini.',
+                style: TextStyle(fontSize: 11.5, color: AppColors.sub),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Terapkan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      if (mode == 'sama_rata') {
+        final v = double.tryParse(sameCtrl.text) ?? 1;
+        await Supa.client.from('soal').update({'bobot': v}).eq('bank_id', widget.bankId);
+      } else {
+        for (final t in jenisAda) {
+          final v = double.tryParse(perJenisCtrl[t]!.text) ?? 1;
+          await Supa.client.from('soal').update({'bobot': v}).eq('bank_id', widget.bankId).eq('tipe', t);
+        }
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bobot soal diterapkan.')));
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menerapkan bobot: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.judulBank)),
+      appBar: AppBar(title: Text(widget.judulBank), actions: [
+        IconButton(onPressed: _pengaturanBobot, icon: const Icon(Icons.balance_outlined), tooltip: 'Pengaturan Bobot Soal'),
+      ]),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _bukaForm(),
         icon: const Icon(Icons.add),
@@ -390,7 +490,15 @@ class _SoalFormScreenState extends State<_SoalFormScreen> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(children: [
-                SizedBox(width: 40, child: TextField(controller: o['kode'], decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()))),
+                SizedBox(
+                  width: 52,
+                  child: TextField(
+                    controller: o['kode'],
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+                    decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(vertical: 12)),
+                  ),
+                ),
                 const SizedBox(width: 8),
                 Expanded(child: TextField(controller: o['teks'], decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), hintText: 'Teks pilihan'))),
                 Checkbox(
