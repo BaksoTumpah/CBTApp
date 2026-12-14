@@ -127,6 +127,12 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
+  static Future<List<String>> sesiBelumSync() async {
+    final db = await open();
+    final rows = await db.rawQuery('SELECT DISTINCT sesi_id FROM jawaban_lokal WHERE synced = 0');
+    return rows.map((r) => r['sesi_id'] as String).toList();
+  }
+
   static Future<Map<String, Map<String, Object?>>> semuaJawaban(String sesiId) async {
     final db = await open();
     final rows = await db.query('jawaban_lokal', where: 'sesi_id = ?', whereArgs: [sesiId]);

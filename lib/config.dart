@@ -18,15 +18,21 @@ class Cfg {
 
   static const authEmailDomain = 'cbtsmansa.local';
 
+  // Jeda ruang tunggu sebelum mulai ujian: makin banyak siswa yang masih antre
+  // (dalam jendela ujianAntrianJendelaDetik), makin dekat ke waitingRoomMaxSec;
+  // makin sedikit, makin dekat ke waitingRoomMinSec. Lihat lib/services/antrian.dart.
   static const waitingRoomMinSec = 1;
-  static const waitingRoomMaxSec = 120;
+  static const waitingRoomMaxSec = 120; // 2 menit
+  static const ujianAntrianJendelaDetik = 150;
+  static const ujianAntrianRujukan = 100; // jumlah antre yang sudah dianggap "penuh"
 
-  // Jeda acak sebelum proses login benar-benar dikirim ke server, agar saat banyak
-  // siswa menekan tombol Masuk di waktu yang sama, permintaan tidak serentak semua.
-  // Rentang ini cukup untuk sekolah dengan ribuan siswa aktif bersamaan; perbesar
-  // loginQueueMaxMs kalau sekolah jauh lebih besar dari itu.
+  // Jeda acak sebelum proses login benar-benar dikirim ke server: makin banyak siswa
+  // yang masih antre login (dalam jendela loginAntrianJendelaDetik), makin dekat ke
+  // loginQueueMaxMs; makin sedikit, makin dekat ke loginQueueMinMs.
   static const loginQueueMinMs = 300;
-  static const loginQueueMaxMs = 8000;
+  static const loginQueueMaxMs = 60000; // 1 menit
+  static const loginAntrianJendelaDetik = 90;
+  static const loginAntrianRujukan = 80; // jumlah antre yang sudah dianggap "penuh"
 
   static const syncBaseIntervalSec = 150;
   static const syncJitterSec = 40;

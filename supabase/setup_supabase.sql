@@ -128,6 +128,16 @@ create index if not exists idx_pelanggaran_siswa on pelanggaran(siswa_id);
 create index if not exists idx_pelanggaran_jadwal on pelanggaran(jadwal_id);
 create index if not exists idx_pelanggaran_waktu on pelanggaran(waktu);
 
+-- Pencatat antrean login & mulai-ujian, dipakai klien untuk tahu "berapa banyak yang
+-- sedang antre sekarang" supaya jeda acaknya ikut membesar saat lonjakan bersamaan.
+-- Baris lama dibersihkan sendiri tiap kali ada yang mencatat (lihat catat_antrian()).
+create table if not exists antrian_masuk (
+  id uuid primary key default gen_random_uuid(),
+  jenis text not null check (jenis in ('login','ujian')),
+  masuk_at timestamptz not null default now()
+);
+create index if not exists idx_antrian_masuk_jenis_waktu on antrian_masuk(jenis, masuk_at);
+
 -- Token ujian bersifat global: satu kode aktif berlaku untuk semua jadwal yang sedang
 -- berlangsung, bukan per-jadwal. Hanya satu baris yang boleh aktif=true pada satu waktu.
 create table if not exists token_ujian (
@@ -270,6 +280,24 @@ exception when others then
 end $$;
 
 -- Dipanggil aplikasi (menu Token Ujian) untuk tahu apakah rotasi otomatis benar-benar
+-- Dipanggil sebelum login/mulai-ujian benar-benar dikirim, supaya klien tahu "berapa
+-- banyak yang sedang antre sekarang" dan bisa membuat jeda acaknya ikut membesar saat
+-- lonjakan bersamaan. Dipanggil dari peran anon (sebelum login) maupun authenticated.
+-- Baris yang sudah jauh lebih tua dari jendela yang diminta dibuang otomatis (self-cleaning,
+-- tidak perlu cron terpisah).
+create or replace function catat_antrian(p_jenis text, p_jendela_detik int)
+returns int language plpgsql security definer set search_path = public, extensions as $$
+declare v_jumlah int;
+begin
+  if p_jenis not in ('login','ujian') then raise exception 'Jenis antrean tidak valid'; end if;
+  delete from antrian_masuk where masuk_at < now() - make_interval(secs => greatest(p_jendela_detik, 30) * 3);
+  insert into antrian_masuk (jenis) values (p_jenis);
+  select count(*) into v_jumlah from antrian_masuk
+    where jenis = p_jenis and masuk_at > now() - make_interval(secs => greatest(p_jendela_detik, 1));
+  return v_jumlah;
+end; $$;
+grant execute on function catat_antrian(text, int) to anon, authenticated;
+
 -- aktif (ekstensi pg_cron terpasang DAN jadwalnya berhasil dibuat), supaya admin diberi
 -- tahu dengan jelas kalau rotasi otomatis belum berjalan dan token harus diganti manual.
 create or replace function status_cron_rotasi()
@@ -872,7 +900,8 @@ grant select, insert, update, delete on
   sinkron_log,
   siak_pengaturan,
   pengaturan_sekolah,
-  jadwal_kelas
+  jadwal_kelas,
+  antrian_masuk
 to authenticated;
 
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
@@ -892,6 +921,7 @@ alter table siak_pengaturan enable row level security;
 alter table jadwal_susulan enable row level security;
 alter table pengaturan_sekolah enable row level security;
 alter table jadwal_kelas enable row level security;
+alter table antrian_masuk enable row level security; -- tidak ada policy: hanya bisa lewat fungsi catat_antrian()
 
 drop policy if exists profil_select on profil;
 create policy profil_select on profil for select using (

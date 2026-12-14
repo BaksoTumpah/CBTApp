@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
     private var pengirimFokus: EventChannel.EventSink? = null
     private var modeUjianAktif = false
     private var keluarDiizinkan = false
+    private var ujianDimulai = false // true hanya setelah soal benar-benar tampil (ExamScreen), bukan sejak login/ruang tunggu
     private var pemutarSirine: MediaPlayer? = null
     private var pemutarPeringatan: MediaPlayer? = null
 
@@ -112,6 +113,8 @@ class MainActivity : FlutterActivity() {
             when (panggilan.method) {
                 "aktifkanModeUjian" -> { aktifkanModeUjian(); hasil.success(null) }
                 "nonaktifkanModeUjian" -> { nonaktifkanModeUjian(); hasil.success(null) }
+                "tandaiUjianDimulai" -> { ujianDimulai = true; hasil.success(null) }
+                "keluarPaksaDenganPeringatan" -> { keluarPaksaDenganPeringatan(); hasil.success(null) }
                 "periksaKeamanan" -> hasil.success(periksaKeamanan())
                 "mintaIzinNotifikasiSenyap" -> { mintaIzinNotifikasiSenyap(); hasil.success(null) }
                 "bukaPengaturanAplikasi" -> {
@@ -154,7 +157,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (modeUjianAktif && !keluarDiizinkan) {
+        if (modeUjianAktif && ujianDimulai && !keluarDiizinkan) {
             bunyikanSirine()
             ucapkanPeringatanKeluar()
         }
@@ -174,6 +177,7 @@ class MainActivity : FlutterActivity() {
     private fun aktifkanModeUjian() {
         modeUjianAktif = true
         keluarDiizinkan = false
+        ujianDimulai = false
         try { startLockTask() } catch (_: Exception) {}
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         sembunyikanBarSistem()
@@ -188,6 +192,7 @@ class MainActivity : FlutterActivity() {
     private fun nonaktifkanModeUjian() {
         modeUjianAktif = false
         keluarDiizinkan = true
+        ujianDimulai = false
         hentikanSirine()
         try { pemutarPeringatan?.let { if (it.isPlaying) it.stop(); it.release() } } catch (_: Exception) {}
         pemutarPeringatan = null
@@ -200,6 +205,22 @@ class MainActivity : FlutterActivity() {
                 nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
             }
         } catch (_: Exception) {}
+    }
+
+    // Tombol darurat dari dalam aplikasi untuk keluar ujian + lepas sematan layar, dipakai
+    // kalau navigasi bawaan Android tidak bisa keluar dari lock task di HP tertentu. Tetap
+    // dianggap keluar paksa saat ujian: suara peringatan dibunyikan dan diberi waktu selesai
+    // sebelum aplikasi benar-benar ditutup.
+    private fun keluarPaksaDenganPeringatan() {
+        modeUjianAktif = false
+        keluarDiizinkan = true
+        bunyikanSirine()
+        try { stopLockTask() } catch (_: Exception) {}
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        tampilkanBarSistem()
+        android.os.Handler(mainLooper).postDelayed({
+            try { finishAndRemoveTask() } catch (_: Exception) {}
+        }, 1700)
     }
 
     private fun sembunyikanBarSistem() {

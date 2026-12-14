@@ -9,11 +9,15 @@ import 'screens/siswa_home_screen.dart';
 import 'screens/staff/staff_home.dart';
 import 'screens/keamanan/perbaikan_screen.dart';
 import 'services/keamanan_service.dart';
+import 'services/global_sync_sweeper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LocalDb.open();
   await Supa.init();
+  // Terus coba kirim jawaban ujian yang masih tersimpan lokal (sesi manapun),
+  // selama aplikasi ini terbuka — termasuk kalau dibuka lagi di rumah nanti.
+  GlobalSyncSweeper.start();
   runApp(const CbtApp());
 }
 

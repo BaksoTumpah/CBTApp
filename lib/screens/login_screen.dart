@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
 import '../services/keamanan_service.dart';
+import '../services/antrian.dart';
 import '../models.dart';
 import '../widgets/about_dialog.dart';
 import 'siswa_home_screen.dart';
@@ -20,7 +20,6 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _nisn = TextEditingController();
   final _pass = TextEditingController();
-  final _rng = Random();
   bool _lihat = false;
   bool _busy = false;
   bool _mengantre = false;
@@ -32,10 +31,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _mengantre = true;
       _err = null;
     });
-    // Jeda acak dulu sebelum benar-benar menghubungi server. Jika banyak siswa
-    // menekan tombol Masuk bersamaan (mis. diperintah serentak oleh guru),
-    // jeda acak ini membuat permintaan tersebar, tidak membanjiri server sekaligus.
-    final jeda = Cfg.loginQueueMinMs + _rng.nextInt(Cfg.loginQueueMaxMs - Cfg.loginQueueMinMs + 1);
+    // Jeda adaptif sebelum benar-benar menghubungi server: makin banyak siswa yang
+    // masih antre login di waktu yang sama, makin lama jeda orang berikutnya, supaya
+    // permintaan tersebar dan tidak membanjiri server sekaligus.
+    final jumlahAntre = await Antrian.jumlah('login', Cfg.loginAntrianJendelaDetik);
+    final jeda = Antrian.jeda(jumlahAntre, Cfg.loginQueueMinMs, Cfg.loginQueueMaxMs, Cfg.loginAntrianRujukan);
     await Future.delayed(Duration(milliseconds: jeda));
     if (!mounted) return;
     setState(() => _mengantre = false);

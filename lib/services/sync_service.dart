@@ -27,7 +27,18 @@ class SyncService {
     if (_busy || !connectivity.online) return false;
     _busy = true;
     try {
-      final rows = await LocalDb.jawabanBelumSync(sesiId, limit: Cfg.syncBatchMax);
+      return await flushSesi(sesiId);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// Kirim batch jawaban tersimpan lokal untuk satu sesi. Statis supaya bisa dipakai
+  /// baik oleh instance ini (sesi yang sedang dibuka) maupun GlobalSyncSweeper (semua
+  /// sesi lama yang belum sempat terkirim, termasuk setelah siswa pulang ke rumah).
+  static Future<bool> flushSesi(String sesiId, {int limit = Cfg.syncBatchMax}) async {
+    try {
+      final rows = await LocalDb.jawabanBelumSync(sesiId, limit: limit);
       if (rows.isEmpty) return true;
       final payload = rows
           .map((r) => {
@@ -45,8 +56,6 @@ class SyncService {
       return true;
     } catch (_) {
       return false; // tetap tersimpan lokal, dicoba lagi pada siklus berikutnya / saat online kembali
-    } finally {
-      _busy = false;
     }
   }
 

@@ -97,6 +97,20 @@ class KeamananService {
     } catch (_) {}
   }
 
+  static Future<void> tandaiUjianDimulai() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('tandaiUjianDimulai');
+    } catch (_) {}
+  }
+
+  static Future<void> keluarPaksaDenganPeringatan() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('keluarPaksaDenganPeringatan');
+    } catch (_) {}
+  }
+
   static Future<void> mintaIzinNotifikasiSenyap() async {
     if (!Platform.isAndroid) return;
     try {

@@ -48,6 +48,7 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
     _conn = ConnectivityService()..start();
     _conn.onChange.listen((o) => setState(() => _online = o));
     _sync = SyncService(sesiId: widget.sesiId, connectivity: _conn)..start();
+    KeamananService.tandaiUjianDimulai();
     _muat();
     _periksaIntegritas();
     // Android: deteksi kehilangan fokus granular (overlay/aplikasi lain) via kanal native.
@@ -89,6 +90,30 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
       });
       await _muatHitunganPelanggaran();
     } catch (_) {}
+  }
+
+  // Tombol darurat: hanya untuk HP yang tidak bisa keluar dari mode terkunci lewat
+  // navigasi biasa. Tetap dicatat sebagai pelanggaran dan suara peringatan tetap berbunyi.
+  Future<void> _keluarDarurat() async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar dari Aplikasi Ujian?'),
+        content: const Text(
+          'Tombol ini hanya untuk keadaan darurat kalau HP tidak bisa keluar dari mode terkunci lewat '
+          'navigasi biasa. Keluar sekarang akan dicatat sebagai pelanggaran dan suara peringatan akan '
+          'tetap berbunyi. Jawaban yang sudah tersimpan tetap aman di HP ini dan akan tetap dicoba '
+          'dikirim ke server.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ya, Keluar')),
+        ],
+      ),
+    );
+    if (konfirmasi != true) return;
+    await _catat('Keluar paksa', 'Siswa menekan tombol keluar darurat dari dalam aplikasi ujian.');
+    await KeamananService.keluarPaksaDenganPeringatan();
   }
 
   Future<void> _muatHitunganPelanggaran() async {
@@ -233,6 +258,11 @@ class _ExamScreenState extends State<ExamScreen> with WidgetsBindingObserver {
                     child: Text(_fmt(_sisaDetik), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
                   ),
                   IconButton(onPressed: _bukaDaftarSoal, icon: const Icon(Icons.grid_view_rounded)),
+                  IconButton(
+                    onPressed: _keluarDarurat,
+                    icon: const Icon(Icons.exit_to_app, color: AppColors.bad),
+                    tooltip: 'Keluar Darurat',
+                  ),
                 ],
               ),
             ),

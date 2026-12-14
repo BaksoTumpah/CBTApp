@@ -87,6 +87,8 @@ class _JadwalScreenState extends State<JadwalScreen> {
     final batasPelanggaran = TextEditingController(text: '3');
     String bankId = bankList.first['id'] as String;
     final Set<String> kelasTerpilih = {};
+    bool pecahPerKelas = false;
+    final jedaMenit = TextEditingController(text: '20');
     bool tampilSiswa = true;
     bool lihatNilai = true;
     DateTime mulai = DateTime.now();
@@ -118,6 +120,26 @@ class _JadwalScreenState extends State<JadwalScreen> {
                     onSelected: (sel) => setS(() => sel ? kelasTerpilih.add(k['id'] as String) : kelasTerpilih.remove(k['id'])),
                   ),
               ]),
+              if (kelasTerpilih.length >= 2) ...[
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Pecah jadwal per kelas'),
+                  subtitle: const Text(
+                    'Tiap kelas dapat jadwal terpisah sendiri-sendiri, jam mulai otomatis digeser '
+                    'supaya tidak semua kelas mulai di jam yang sama persis (mengurangi beban server).',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: pecahPerKelas,
+                  onChanged: (v) => setS(() => pecahPerKelas = v),
+                ),
+                if (pecahPerKelas)
+                  TextField(
+                    controller: jedaMenit,
+                    decoration: const InputDecoration(labelText: 'Jeda mulai antar kelas (menit)'),
+                    keyboardType: TextInputType.number,
+                  ),
+              ],
               const SizedBox(height: 10),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -178,24 +200,48 @@ class _JadwalScreenState extends State<JadwalScreen> {
     }
     final mapelId = bankList.firstWhere((b) => b['id'] == bankId)['mapel_id'];
     try {
-      final inserted = await Supa.client.from('jadwal_ujian').insert({
-        'nama': nama.text.trim(),
-        'bank_id': bankId,
-        'mapel_id': mapelId,
-        'kelas_id': null,
-        'tampil_siswa': tampilSiswa,
-        'lihat_nilai': lihatNilai,
-        'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
-        'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
-        'mulai': mulai.toIso8601String(),
-        'selesai': selesai.toIso8601String(),
-      }).select('id').single();
-      if (kelasTerpilih.isNotEmpty) {
-        await Supa.client.from('jadwal_kelas').insert([
-          for (final kid in kelasTerpilih) {'jadwal_id': inserted['id'], 'kelas_id': kid},
-        ]);
+      if (pecahPerKelas && kelasTerpilih.length >= 2) {
+        final jeda = int.tryParse(jedaMenit.text.trim()) ?? 20;
+        var i = 0;
+        for (final kid in kelasTerpilih) {
+          final kNama = kelasList.firstWhere((k) => k['id'] == kid)['nama'];
+          final geser = Duration(minutes: jeda * i);
+          final inserted = await Supa.client.from('jadwal_ujian').insert({
+            'nama': '${nama.text.trim()} - $kNama',
+            'bank_id': bankId,
+            'mapel_id': mapelId,
+            'kelas_id': null,
+            'tampil_siswa': tampilSiswa,
+            'lihat_nilai': lihatNilai,
+            'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
+            'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
+            'mulai': mulai.add(geser).toIso8601String(),
+            'selesai': selesai.add(geser).toIso8601String(),
+          }).select('id').single();
+          await Supa.client.from('jadwal_kelas').insert({'jadwal_id': inserted['id'], 'kelas_id': kid});
+          i++;
+        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${kelasTerpilih.length} jadwal dibuat, terpisah per kelas')));
+      } else {
+        final inserted = await Supa.client.from('jadwal_ujian').insert({
+          'nama': nama.text.trim(),
+          'bank_id': bankId,
+          'mapel_id': mapelId,
+          'kelas_id': null,
+          'tampil_siswa': tampilSiswa,
+          'lihat_nilai': lihatNilai,
+          'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
+          'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
+          'mulai': mulai.toIso8601String(),
+          'selesai': selesai.toIso8601String(),
+        }).select('id').single();
+        if (kelasTerpilih.isNotEmpty) {
+          await Supa.client.from('jadwal_kelas').insert([
+            for (final kid in kelasTerpilih) {'jadwal_id': inserted['id'], 'kelas_id': kid},
+          ]);
+        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal ujian dibuat')));
       }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal ujian dibuat')));
       _muat();
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal membuat jadwal: $e')));

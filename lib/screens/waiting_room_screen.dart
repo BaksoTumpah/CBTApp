@@ -7,6 +7,7 @@ import '../models.dart';
 import '../services/waiting_room.dart';
 import '../services/supa.dart';
 import '../services/retry.dart';
+import '../services/antrian.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
 import 'keamanan/persyaratan_ujian_screen.dart';
@@ -21,7 +22,7 @@ class WaitingRoomScreen extends StatefulWidget {
 }
 
 class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
-  late final WaitingRoom _wr;
+  WaitingRoom? _wr;
   int _sisa = 0;
   bool _mengunduh = false;
   String? _err;
@@ -33,10 +34,19 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
     super.initState();
     _token = widget.token;
     if (widget.jadwalId == null) return; // hanya lihat jadwal, lewati antrean
-    _wr = WaitingRoom(lo: Cfg.waitingRoomMinSec, hi: Cfg.waitingRoomMaxSec);
-    _sisa = _wr.totalDetik;
-    _wr.sisaDetik.listen((v) => setState(() => _sisa = v));
-    _wr.start(_unduhSoal);
+    _siapkanAntrian();
+  }
+
+  // Makin banyak siswa yang masih antre mulai ujian di waktu yang sama, makin
+  // dekat hitungan mundur ruang tunggu ke waitingRoomMaxSec (maksimal 2 menit).
+  Future<void> _siapkanAntrian() async {
+    final jumlahAntre = await Antrian.jumlah('ujian', Cfg.ujianAntrianJendelaDetik);
+    final hi = Antrian.jeda(jumlahAntre, Cfg.waitingRoomMinSec * 1000, Cfg.waitingRoomMaxSec * 1000, Cfg.ujianAntrianRujukan) ~/ 1000;
+    if (!mounted) return;
+    final wr = WaitingRoom(lo: Cfg.waitingRoomMinSec, hi: hi.clamp(Cfg.waitingRoomMinSec, Cfg.waitingRoomMaxSec));
+    setState(() { _wr = wr; _sisa = wr.totalDetik; });
+    wr.sisaDetik.listen((v) => setState(() => _sisa = v));
+    wr.start(_unduhSoal);
   }
 
   Future<void> _cobaLagi() async {
@@ -62,7 +72,7 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
 
   @override
   void dispose() {
-    if (widget.jadwalId != null) _wr.dispose();
+    _wr?.dispose();
     super.dispose();
   }
 
@@ -125,7 +135,11 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_mengunduh) ...[
+                if (_wr == null && widget.jadwalId != null && !_mengunduh && _err == null) ...[
+                  const CircularProgressIndicator(color: AppColors.accent),
+                  const SizedBox(height: 18),
+                  const Text('Menyiapkan antrean…'),
+                ] else if (_mengunduh) ...[
                   const CircularProgressIndicator(color: AppColors.accent),
                   const SizedBox(height: 18),
                   const Text('Mengunduh paket soal…'),
