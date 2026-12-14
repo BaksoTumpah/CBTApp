@@ -127,6 +127,21 @@ class LocalDb {
     await batch.commit(noResult: true);
   }
 
+  /// Daftar sesi ujian (dari mapel apa saja) yang masih punya jawaban belum terkirim ke
+  /// server, dipakai untuk kasih tahu siswa apa saja yang masih pending — termasuk sesi
+  /// ujian hari-hari sebelumnya yang belum sempat sync waktu itu (server sempat error, dll).
+  static Future<List<Map<String, Object?>>> daftarPendingSync() async {
+    final db = await open();
+    return db.rawQuery('''
+      SELECT j.sesi_id AS sesi_id, COUNT(*) AS jumlah,
+             c.nama AS nama_jadwal, c.mapel AS mapel
+      FROM jawaban_lokal j
+      LEFT JOIN jadwal_cache c ON c.sesi_id = j.sesi_id
+      WHERE j.synced = 0
+      GROUP BY j.sesi_id
+    ''');
+  }
+
   static Future<int> jumlahBelumSync(String sesiId) async {
     final db = await open();
     final r = await db.rawQuery('SELECT COUNT(*) c FROM jawaban_lokal WHERE sesi_id = ? AND synced = 0', [sesiId]);

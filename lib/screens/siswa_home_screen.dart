@@ -3,6 +3,8 @@ import '../theme.dart';
 import '../models.dart';
 import '../services/supa.dart';
 import '../services/auth_service.dart';
+import '../db/local_db.dart';
+import '../services/sync_service.dart';
 import 'login_screen.dart';
 import 'konfirmasi_ujian_screen.dart';
 import 'akun_screen.dart';
@@ -18,12 +20,34 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
   List<Map<String, dynamic>> _aktif = [];
   List<Map<String, dynamic>> _segera = [];
   List<Map<String, dynamic>> _riwayat = [];
+  List<Map<String, Object?>> _pendingSync = [];
   bool _loading = true;
+  bool _menyinkronkan = false;
 
   @override
   void initState() {
     super.initState();
     _muat();
+    _muatPendingSync();
+  }
+
+  Future<void> _muatPendingSync() async {
+    try {
+      final rows = await LocalDb.daftarPendingSync();
+      if (mounted) setState(() => _pendingSync = rows);
+    } catch (_) {}
+  }
+
+  Future<void> _sinkronkanSekarang() async {
+    setState(() => _menyinkronkan = true);
+    try {
+      for (final p in _pendingSync) {
+        await SyncService.flushSesi(p['sesi_id'] as String);
+      }
+    } finally {
+      await _muatPendingSync();
+      if (mounted) setState(() => _menyinkronkan = false);
+    }
   }
 
   Future<void> _muat() async {
@@ -104,6 +128,40 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(14),
                 children: [
+                  if (_pendingSync.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: AppColors.warn.withValues(alpha: 0.1), border: Border.all(color: AppColors.warn.withValues(alpha: 0.4))),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Jawaban Belum Terkirim ke Server', style: TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Jawaban ini tetap aman tersimpan di HP ini dan akan terus dicoba dikirim tiap kali aplikasi dibuka.',
+                            style: TextStyle(fontSize: 12, color: AppColors.sub),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final p in _pendingSync)
+                            Text(
+                              '• ${p['mapel'] ?? p['nama_jadwal'] ?? 'Ujian'} — ${p['jumlah']} jawaban belum terkirim',
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: _menyinkronkan ? null : _sinkronkanSekarang,
+                              child: _menyinkronkan
+                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Text('Coba Kirim Sekarang'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   if (_segera.isNotEmpty) ...[
                     Container(
                       padding: const EdgeInsets.all(12),
