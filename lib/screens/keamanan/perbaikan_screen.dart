@@ -98,17 +98,6 @@ class _PerbaikanKeamananScreenState extends State<PerbaikanKeamananScreen> {
                                 ),
                               ),
                             ),
-                          if (_hasil.dndAktif)
-                            Card(
-                              child: ListTile(
-                                leading: const Icon(Icons.notifications_off_outlined, color: AppColors.warn),
-                                title: const Text('Matikan Mode Jangan Ganggu/Senyap dari Pengaturan HP sendiri.'),
-                                trailing: OutlinedButton(
-                                  onPressed: KeamananService.bukaPengaturanDnd,
-                                  child: const Text('Buka Pengaturan'),
-                                ),
-                              ),
-                            ),
                         ],
                       ),
                     ),

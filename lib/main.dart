@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'config.dart';
 import 'theme.dart';
@@ -67,13 +68,24 @@ class _WatermarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final style = TextStyle(color: Colors.black.withValues(alpha: 0.055), fontSize: 13, fontWeight: FontWeight.w600);
+    // Catatan: sebelumnya jarak antar nama (stepX/stepY) dihitung dari ukuran teks TANPA
+    // rotasi, padahal teksnya digambar miring (-0.5 rad). Hasilnya rapat berlebihan: nama
+    // di baris/kolom sebelah saling tumpang tindih lalu "nge-blur" jadi kabut abu rata satu
+    // layar penuh — bukan pola watermark nama yang masih bisa dibaca. Sekarang jarak dihitung
+    // dari lebar/tinggi kotak teks SETELAH diputar, ditambah jarak kosong yang cukup lebar,
+    // supaya tiap nama berdiri sendiri-sendiri dan jelas berpola, bukan menyatu jadi kabut.
+    const sudut = -0.5;
+    final style = TextStyle(color: Colors.black.withValues(alpha: 0.09), fontSize: 13, fontWeight: FontWeight.w600);
     final tp = TextPainter(text: TextSpan(text: teks, style: style), textDirection: TextDirection.ltr)..layout();
+    final cosA = cos(sudut).abs();
+    final sinA = sin(sudut).abs();
+    final lebarMiring = tp.width * cosA + tp.height * sinA;
+    final tinggiMiring = tp.width * sinA + tp.height * cosA;
+    final stepX = lebarMiring + 110;
+    final stepY = tinggiMiring + 140;
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
-    canvas.rotate(-0.5); // ~-28 derajat
-    final stepX = tp.width + 48;
-    final stepY = tp.height + 64;
+    canvas.rotate(sudut);
     final span = size.width + size.height;
     for (double y = -span; y < span; y += stepY) {
       for (double x = -span; x < span; x += stepX) {

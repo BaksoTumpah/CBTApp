@@ -11,8 +11,6 @@ class HasilPemeriksaanKeamanan {
   final List<String> layananAksesibilitas;
   final bool tandaTanganValid;
   final bool kecerahanRendah;
-  final bool dndAktif;
-  final bool dndDiizinkan;
 
   HasilPemeriksaanKeamanan({
     required this.root,
@@ -23,8 +21,6 @@ class HasilPemeriksaanKeamanan {
     required this.layananAksesibilitas,
     this.tandaTanganValid = true,
     this.kecerahanRendah = false,
-    this.dndAktif = false,
-    this.dndDiizinkan = false,
   });
 
   bool get adaMasalah =>
@@ -35,8 +31,7 @@ class HasilPemeriksaanKeamanan {
       aplikasiOverlay.isNotEmpty ||
       layananAksesibilitas.isNotEmpty ||
       !tandaTanganValid ||
-      kecerahanRendah ||
-      dndAktif;
+      kecerahanRendah;
 
   List<String> get daftarJenisMasalah {
     final hasil = <String>[];
@@ -47,8 +42,7 @@ class HasilPemeriksaanKeamanan {
     if (aplikasiMod.isNotEmpty) hasil.add('Aplikasi mod/auto-click/root manager');
     if (aplikasiOverlay.isNotEmpty) hasil.add('Aplikasi dengan izin overlay/mengambang');
     if (layananAksesibilitas.isNotEmpty) hasil.add('Layanan aksesibilitas pihak ketiga aktif');
-    if (kecerahanRendah) hasil.add('Kecerahan layar terlalu rendah');
-    if (dndAktif) hasil.add('Mode Jangan Ganggu aktif (suara peringatan bisa tidak terdengar)');
+    if (kecerahanRendah) hasil.add('Kecerahan layar terlalu rendah (minimal 50%)');
     return hasil;
   }
 
@@ -63,8 +57,6 @@ class HasilPemeriksaanKeamanan {
         layananAksesibilitas: const [],
         tandaTanganValid: true,
         kecerahanRendah: false,
-        dndAktif: false,
-        dndDiizinkan: false,
       );
 
   factory HasilPemeriksaanKeamanan.fromMap(Map data, {bool tandaTanganValid = true}) {
@@ -78,8 +70,6 @@ class HasilPemeriksaanKeamanan {
       layananAksesibilitas: daftar(data['layananAksesibilitas']),
       tandaTanganValid: tandaTanganValid,
       kecerahanRendah: data['kecerahanRendah'] == true,
-      dndAktif: data['dndAktif'] == true,
-      dndDiizinkan: data['dndDiizinkan'] == true,
     );
   }
 }

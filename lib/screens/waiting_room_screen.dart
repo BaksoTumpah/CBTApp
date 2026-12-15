@@ -10,7 +10,6 @@ import '../services/retry.dart';
 import '../services/antrian.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
-import 'keamanan/persyaratan_ujian_screen.dart';
 import 'konfirmasi_ujian_screen.dart';
 
 class WaitingRoomScreen extends StatefulWidget {
@@ -86,8 +85,11 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
       }).toList();
       await LocalDb.simpanJadwalDanSoal(sesiId: sesiId, jadwal: jadwal, soalList: soalList);
       if (!mounted) return;
+      // Langsung ke ExamScreen, tanpa layar pengecekan device lagi — semua syarat
+      // (aplikasi pihak ketiga, kecerahan, dll) sudah dicek di awal setelah login
+      // (lihat PerbaikanKeamananScreen), bukan di sini / sesudah ruang tunggu.
       Navigator.of(context).pushReplacement(MaterialPageRoute(
-        builder: (_) => PersyaratanUjianScreen(tujuan: () => ExamScreen(sesiId: sesiId, profil: widget.profil)),
+        builder: (_) => ExamScreen(sesiId: sesiId, profil: widget.profil),
       ));
     } on PostgrestException catch (e) {
       final salahToken = e.message.toLowerCase().contains('token');
