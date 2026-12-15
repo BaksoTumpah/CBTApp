@@ -291,10 +291,8 @@ class MainActivity : FlutterActivity() {
     // nyala/matikan DND sendiri dari sini, aplikasi tidak pernah minta akses khusus apa pun.
     private fun bukaPengaturanDnd() {
         try {
-            startActivity(Intent(Settings.ACTION_ZEN_MODE_SETTINGS))
-        } catch (_: Exception) {
-            try { startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) } catch (_: Exception) {}
-        }
+            startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+        } catch (_: Exception) {}
     }
 
     // Putar berkas suara bawaan aplikasi (res/raw) sekali saja di stream ALARM volume
