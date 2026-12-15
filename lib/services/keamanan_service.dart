@@ -10,6 +10,9 @@ class HasilPemeriksaanKeamanan {
   final List<String> aplikasiOverlay;
   final List<String> layananAksesibilitas;
   final bool tandaTanganValid;
+  final bool kecerahanRendah;
+  final bool dndAktif;
+  final bool dndDiizinkan;
 
   HasilPemeriksaanKeamanan({
     required this.root,
@@ -19,6 +22,9 @@ class HasilPemeriksaanKeamanan {
     required this.aplikasiOverlay,
     required this.layananAksesibilitas,
     this.tandaTanganValid = true,
+    this.kecerahanRendah = false,
+    this.dndAktif = false,
+    this.dndDiizinkan = false,
   });
 
   bool get adaMasalah =>
@@ -28,7 +34,9 @@ class HasilPemeriksaanKeamanan {
       aplikasiMod.isNotEmpty ||
       aplikasiOverlay.isNotEmpty ||
       layananAksesibilitas.isNotEmpty ||
-      !tandaTanganValid;
+      !tandaTanganValid ||
+      kecerahanRendah ||
+      dndAktif;
 
   List<String> get daftarJenisMasalah {
     final hasil = <String>[];
@@ -39,6 +47,8 @@ class HasilPemeriksaanKeamanan {
     if (aplikasiMod.isNotEmpty) hasil.add('Aplikasi mod/auto-click/root manager');
     if (aplikasiOverlay.isNotEmpty) hasil.add('Aplikasi dengan izin overlay/mengambang');
     if (layananAksesibilitas.isNotEmpty) hasil.add('Layanan aksesibilitas pihak ketiga aktif');
+    if (kecerahanRendah) hasil.add('Kecerahan layar terlalu rendah');
+    if (dndAktif) hasil.add('Mode Jangan Ganggu aktif (suara peringatan bisa tidak terdengar)');
     return hasil;
   }
 
@@ -52,6 +62,9 @@ class HasilPemeriksaanKeamanan {
         aplikasiOverlay: const [],
         layananAksesibilitas: const [],
         tandaTanganValid: true,
+        kecerahanRendah: false,
+        dndAktif: false,
+        dndDiizinkan: false,
       );
 
   factory HasilPemeriksaanKeamanan.fromMap(Map data, {bool tandaTanganValid = true}) {
@@ -64,6 +77,9 @@ class HasilPemeriksaanKeamanan {
       aplikasiOverlay: daftar(data['aplikasiOverlay']),
       layananAksesibilitas: daftar(data['layananAksesibilitas']),
       tandaTanganValid: tandaTanganValid,
+      kecerahanRendah: data['kecerahanRendah'] == true,
+      dndAktif: data['dndAktif'] == true,
+      dndDiizinkan: data['dndDiizinkan'] == true,
     );
   }
 }
@@ -122,6 +138,16 @@ class KeamananService {
     if (!Platform.isAndroid) return;
     try {
       await _saluranMetode.invokeMethod('bukaPengaturanAplikasi', {'paket': paket});
+    } catch (_) {}
+  }
+
+  /// Buka layar Pengaturan Suara/DND bawaan Android (BUKAN layar izin akses
+  /// khusus "Notification Policy Access"). Siswa menyalakan/mematikan DND
+  /// sendiri dari sini, aplikasi tidak pernah meminta izin khusus apa pun.
+  static Future<void> bukaPengaturanDnd() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _saluranMetode.invokeMethod('bukaPengaturanDnd');
     } catch (_) {}
   }
 

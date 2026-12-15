@@ -456,6 +456,46 @@ begin
   );
 end; $$;
 
+-- Versi ringan mulai_sesi_ujian: cek jadwal aktif + token BENAR tanpa membuat sesi ujian.
+-- Dipakai klien sebelum mulai hitung mundur ruang tunggu, supaya siswa yang salah ketik
+-- token langsung tahu salah, tidak perlu nunggu sampai hitungan mundur selesai dulu.
+create or replace function periksa_token_ujian(p_jadwal_id uuid, p_token text default null)
+returns void language plpgsql stable security definer set search_path = public, extensions as $$
+declare v_jadwal jadwal_ujian; v_susulan jadwal_susulan; v_kelas_siswa uuid;
+begin
+  if peran_saya() <> 'siswa' then raise exception 'Hanya siswa'; end if;
+  select * into v_jadwal from jadwal_ujian where id = p_jadwal_id;
+  if v_jadwal is null then raise exception 'Jadwal tidak ditemukan'; end if;
+
+  if now() < v_jadwal.mulai or now() > v_jadwal.selesai then
+    select * into v_susulan from jadwal_susulan where jadwal_id = p_jadwal_id and siswa_id = auth.uid();
+    if v_susulan is null or now() < v_susulan.mulai or now() > v_susulan.selesai then
+      raise exception 'Ujian belum/sudah tidak aktif';
+    end if;
+  else
+    if not v_jadwal.tampil_siswa then
+      raise exception 'Jadwal ujian ini belum dipublikasikan';
+    end if;
+    select kelas_id into v_kelas_siswa from profil where id = auth.uid();
+    if not jadwal_cocok_kelas(p_jadwal_id, v_kelas_siswa) then
+      raise exception 'Jadwal ini bukan untuk kelas Anda';
+    end if;
+  end if;
+
+  case status_token_global()
+    when 'tertutup' then
+      raise exception 'Token ujian sedang ditutup oleh pengawas. Ujian belum dapat dimulai.';
+    when 'aktif' then
+      if p_token is null or trim(p_token) = '' then raise exception 'Token ujian wajib diisi'; end if;
+      if not exists (select 1 from token_ujian where aktif = true and lower(kode) = lower(trim(p_token))) then
+        raise exception 'Token ujian salah';
+      end if;
+    else
+      null;
+  end case;
+end; $$;
+grant execute on function periksa_token_ujian(uuid, text) to authenticated;
+
 create or replace function simpan_jawaban_batch(p_sesi_id uuid, p_payload jsonb)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 declare v_item jsonb;

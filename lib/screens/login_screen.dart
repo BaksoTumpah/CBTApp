@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../theme.dart';
 import '../services/auth_service.dart';
-import '../services/keamanan_service.dart';
 import '../services/antrian.dart';
 import '../services/sesi_tampilan.dart';
 import '../models.dart';
@@ -53,7 +52,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _rute(Profil p) async {
     if (p.isSiswa) {
       SesiTampilan.namaSiswaAktif.value = p.nama;
-      await KeamananService.aktifkanModeUjian();
+      // Catatan: mode ujian (sematkan layar/lock task) SENGAJA tidak diaktifkan di sini lagi.
+      // Sekarang baru disematkan nanti di halaman "Konfirmasi Ujian" (masukkan token + tata
+      // tertib), supaya siswa masih bebas pakai HP normal selagi baru login/lihat jadwal/baca
+      // pengumuman, belum benar-benar commit mau mulai ujian.
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => PerbaikanKeamananScreen(tujuan: () => SiswaHomeScreen(profil: p)),

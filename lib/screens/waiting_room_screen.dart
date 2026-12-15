@@ -11,6 +11,7 @@ import '../services/antrian.dart';
 import '../db/local_db.dart';
 import 'exam/exam_screen.dart';
 import 'keamanan/persyaratan_ujian_screen.dart';
+import 'konfirmasi_ujian_screen.dart';
 
 class WaitingRoomScreen extends StatefulWidget {
   final Profil profil;
@@ -50,23 +51,6 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
   }
 
   Future<void> _cobaLagi() async {
-    if (_errToken) {
-      final ctrl = TextEditingController();
-      final t = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Masukkan Token Ujian'),
-          content: TextField(controller: ctrl, autofocus: true, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Kode token dari pengawas')),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Lanjut')),
-          ],
-        ),
-      );
-      if (t == null) return;
-      _token = t;
-    }
     _unduhSoal();
   }
 
@@ -106,10 +90,21 @@ class _WaitingRoomScreenState extends State<WaitingRoomScreen> {
         builder: (_) => PersyaratanUjianScreen(tujuan: () => ExamScreen(sesiId: sesiId, profil: widget.profil)),
       ));
     } on PostgrestException catch (e) {
+      final salahToken = e.message.toLowerCase().contains('token');
+      // Token ternyata salah/berubah (jarang: lolos cek awal tapi berubah pas hitungan mundur
+      // selesai) -> langsung lompat balik ke halaman token+tata tertib, bukan popup di sini.
+      if (salahToken && widget.jadwalId != null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) => KonfirmasiUjianScreen(profil: widget.profil, jadwalId: widget.jadwalId!),
+        ));
+        return;
+      }
       setState(() {
         _mengunduh = false;
         _err = e.message;
-        _errToken = e.message.toLowerCase().contains('token');
+        _errToken = salahToken;
       });
     } catch (e) {
       setState(() {

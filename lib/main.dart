@@ -8,7 +8,6 @@ import 'screens/login_screen.dart';
 import 'screens/siswa_home_screen.dart';
 import 'screens/staff/staff_home.dart';
 import 'screens/keamanan/perbaikan_screen.dart';
-import 'services/keamanan_service.dart';
 import 'services/global_sync_sweeper.dart';
 import 'services/sesi_tampilan.dart';
 
@@ -116,7 +115,8 @@ class _GerbangState extends State<_Gerbang> {
     }
     if (_profil != null && _profil!.isSiswa) {
       SesiTampilan.namaSiswaAktif.value = _profil!.nama;
-      await KeamananService.aktifkanModeUjian();
+      // Mode ujian (sematkan layar) tidak lagi diaktifkan di sini — lihat catatan di
+      // KonfirmasiUjianScreen, sekarang baru disematkan di halaman masukkan token.
     } else {
       SesiTampilan.namaSiswaAktif.value = null;
     }

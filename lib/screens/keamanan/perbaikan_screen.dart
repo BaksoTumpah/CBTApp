@@ -87,6 +87,28 @@ class _PerbaikanKeamananScreenState extends State<PerbaikanKeamananScreen> {
                                   ),
                                 )),
                           ],
+                          if (_hasil.kecerahanRendah)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.brightness_6_outlined, color: AppColors.warn),
+                                title: const Text('Naikkan kecerahan layar dari Pengaturan HP sendiri.'),
+                                trailing: OutlinedButton(
+                                  onPressed: KeamananService.bukaPengaturanKecerahan,
+                                  child: const Text('Buka Pengaturan'),
+                                ),
+                              ),
+                            ),
+                          if (_hasil.dndAktif)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.notifications_off_outlined, color: AppColors.warn),
+                                title: const Text('Matikan Mode Jangan Ganggu/Senyap dari Pengaturan HP sendiri.'),
+                                trailing: OutlinedButton(
+                                  onPressed: KeamananService.bukaPengaturanDnd,
+                                  child: const Text('Buka Pengaturan'),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),

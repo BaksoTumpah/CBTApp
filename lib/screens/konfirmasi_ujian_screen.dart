@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../theme.dart';
 import '../models.dart';
 import '../services/supa.dart';
+import '../services/keamanan_service.dart';
 import 'waiting_room_screen.dart';
 
 class KonfirmasiUjianScreen extends StatefulWidget {
@@ -18,11 +20,17 @@ class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
   bool _loading = true;
   String? _err;
   bool _setuju = false;
+  bool _memeriksaToken = false;
+  String? _errToken;
   final _tokenCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    // Aplikasi disematkan (lock task/kiosk) mulai di halaman ini — halaman masukkan token +
+    // tata tertib — bukan sejak login. Supaya siswa masih bebas pakai HP normal sampai
+    // benar-benar commit mau mulai ujian.
+    KeamananService.aktifkanModeUjian();
     _muat();
   }
 
@@ -48,15 +56,26 @@ class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
     return DateFormat('dd MMM yyyy HH:mm').format(d.toLocal());
   }
 
-  void _mulai() {
+  Future<void> _mulai() async {
     final statusToken = _info?['status_token'] as String?;
-    Navigator.of(context).pushReplacement(MaterialPageRoute(
-      builder: (_) => WaitingRoomScreen(
-        profil: widget.profil,
-        jadwalId: widget.jadwalId,
-        token: statusToken == 'aktif' ? _tokenCtrl.text.trim() : null,
-      ),
-    ));
+    final token = statusToken == 'aktif' ? _tokenCtrl.text.trim() : null;
+    setState(() { _memeriksaToken = true; _errToken = null; });
+    try {
+      // Cek token DULU (cepat, tanpa antre) sebelum masuk ruang tunggu, supaya siswa
+      // yang salah ketik token langsung tahu sekarang, tidak perlu nunggu hitungan
+      // mundur ruang tunggu (bisa sampai 2 menit) baru ketahuan salah.
+      await Supa.client.rpc('periksa_token_ujian', params: {'p_jadwal_id': widget.jadwalId, 'p_token': token});
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(
+        builder: (_) => WaitingRoomScreen(profil: widget.profil, jadwalId: widget.jadwalId, token: token),
+      ));
+    } on PostgrestException catch (e) {
+      if (!mounted) return;
+      setState(() { _memeriksaToken = false; _errToken = e.message; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _memeriksaToken = false; _errToken = 'Gagal memeriksa token. Periksa koneksi internet lalu coba lagi.'; });
+    }
   }
 
   @override
@@ -143,6 +162,15 @@ class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
             const Text('Token diberikan oleh pengawas ujian.', style: TextStyle(color: AppColors.sub, fontSize: 12.5)),
             const SizedBox(height: 14),
           ],
+          if (_errToken != null) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFFEE2E2), border: Border.all(color: AppColors.bad), borderRadius: BorderRadius.circular(10)),
+              child: Text(_errToken!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.bad)),
+            ),
+            const SizedBox(height: 10),
+          ],
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             value: _setuju,
@@ -154,9 +182,11 @@ class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: bisaMulai ? _mulai : null,
+              onPressed: (bisaMulai && !_memeriksaToken) ? _mulai : null,
               style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-              child: const Text('Mulai Mengerjakan'),
+              child: _memeriksaToken
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Mulai Mengerjakan'),
             ),
           ),
         ],

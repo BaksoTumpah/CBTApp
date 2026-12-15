@@ -69,12 +69,10 @@ class _PersyaratanUjianScreenState extends State<PersyaratanUjianScreen> {
         onAksi: kecerahanOk ? null : KeamananService.bukaPengaturanKecerahan,
       ),
       _ItemSyarat(
-        judul: _dnd.aktif
-            ? 'Mode Jangan Ganggu aktif'
-            : (_dnd.diizinkan ? 'Mode Jangan Ganggu belum aktif' : 'Izin Jangan Ganggu belum diberikan'),
+        judul: _dnd.aktif ? 'Mode Jangan Ganggu/Senyap aktif' : 'Mode Jangan Ganggu/Senyap tidak aktif',
         ok: _dnd.aktif,
         aksi: _dnd.aktif ? null : 'Buka Pengaturan',
-        onAksi: _dnd.aktif ? null : KeamananService.mintaIzinNotifikasiSenyap,
+        onAksi: _dnd.aktif ? null : KeamananService.bukaPengaturanDnd,
       ),
       _ItemSyarat(
         judul: _internetOk ? 'Koneksi internet lancar (${_internetMs ?? 0} md)' : 'Koneksi internet bermasalah atau lambat',

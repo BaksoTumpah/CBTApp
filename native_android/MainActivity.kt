@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private var ujianDimulai = false // true hanya setelah soal benar-benar tampil (ExamScreen), bukan sejak login/ruang tunggu
     private var pemutarSirine: MediaPlayer? = null
     private var pemutarPeringatan: MediaPlayer? = null
+    private val AMBANG_KECERAHAN = 178 // kira-kira 70% dari 255
 
     private val daftarAksesibilitasAman = setOf(
         "com.google.android.marvin.talkback",
@@ -127,6 +128,7 @@ class MainActivity : FlutterActivity() {
                 "cekKecerahanLayar" -> hasil.success(cekKecerahanLayar())
                 "bukaPengaturanKecerahan" -> { bukaPengaturanKecerahan(); hasil.success(null) }
                 "cekStatusDnd" -> hasil.success(cekStatusDnd())
+                "bukaPengaturanDnd" -> { bukaPengaturanDnd(); hasil.success(null) }
                 "verifikasiTandaTangan" -> {
                     val harapan = panggilan.argument<String>("harapan") ?: ""
                     hasil.success(verifikasiTandaTangan(harapan))
@@ -264,14 +266,34 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // Cek status DND TANPA pernah meminta izin khusus "Notification Policy Access".
+    // Kalau izin itu sudah ada (mis. diberikan user sendiri lewat pengaturan HP), pakai
+    // info paling akurat dari NotificationManager. Kalau belum, pakai AudioManager.ringerMode
+    // sebagai perkiraan (silent/vibrate => DND kemungkinan aktif) — cukup untuk mendeteksi
+    // kondisi "siswa tidak akan dengar suara peringatan", tanpa perlu minta izin apa pun.
     private fun cekStatusDnd(): Map<String, Any> {
         return try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val diizinkan = nm.isNotificationPolicyAccessGranted
-            val aktif = diizinkan && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            val aktif = if (diizinkan) {
+                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            } else {
+                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.ringerMode != AudioManager.RINGER_MODE_NORMAL
+            }
             mapOf("diizinkan" to diizinkan, "aktif" to aktif)
         } catch (_: Exception) {
             mapOf("diizinkan" to false, "aktif" to false)
+        }
+    }
+
+    // Buka layar Pengaturan Suara/DND BIASA (bukan layar pemberian izin khusus). Siswa
+    // nyala/matikan DND sendiri dari sini, aplikasi tidak pernah minta akses khusus apa pun.
+    private fun bukaPengaturanDnd() {
+        try {
+            startActivity(Intent(Settings.ACTION_ZEN_MODE_SETTINGS))
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_SOUND_SETTINGS)) } catch (_: Exception) {}
         }
     }
 
@@ -378,13 +400,18 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun periksaKeamanan(): Map<String, Any> {
+        val kecerahan = cekKecerahanLayar()
+        val dnd = cekStatusDnd()
         return mapOf(
             "root" to periksaRoot(),
             "customRom" to periksaCustomRom(),
             "virtualSpace" to periksaVirtualSpace(),
             "aplikasiMod" to daftarPaketTerpasangDari(daftarPaketMod),
             "aplikasiOverlay" to periksaOverlay(),
-            "layananAksesibilitas" to periksaAksesibilitas()
+            "layananAksesibilitas" to periksaAksesibilitas(),
+            "kecerahanRendah" to (kecerahan in 0 until AMBANG_KECERAHAN),
+            "dndAktif" to (dnd["aktif"] == true),
+            "dndDiizinkan" to (dnd["diizinkan"] == true)
         )
     }
 
