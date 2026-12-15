@@ -8,6 +8,7 @@ import '../services/sync_service.dart';
 import 'login_screen.dart';
 import 'konfirmasi_ujian_screen.dart';
 import 'akun_screen.dart';
+import 'riwayat_ujian_screen.dart';
 
 class SiswaHomeScreen extends StatefulWidget {
   final Profil profil;
@@ -19,16 +20,25 @@ class SiswaHomeScreen extends StatefulWidget {
 class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
   List<Map<String, dynamic>> _aktif = [];
   List<Map<String, dynamic>> _segera = [];
-  List<Map<String, dynamic>> _riwayat = [];
   List<Map<String, Object?>> _pendingSync = [];
   bool _loading = true;
   bool _menyinkronkan = false;
+  String? _kelasNama;
 
   @override
   void initState() {
     super.initState();
     _muat();
     _muatPendingSync();
+    _muatKelas();
+  }
+
+  Future<void> _muatKelas() async {
+    try {
+      final r = await Supa.client.from('profil').select('kelas(nama)').eq('id', widget.profil.id).maybeSingle();
+      final nama = (r?['kelas'] as Map<String, dynamic>?)?['nama'] as String?;
+      if (mounted) setState(() => _kelasNama = nama);
+    } catch (_) {}
   }
 
   Future<void> _muatPendingSync() async {
@@ -67,12 +77,6 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
           .lte('mulai', nanti)
           .or(filterKelas)
           .order('mulai');
-      final riwayat = await Supa.client
-          .from('sesi_ujian')
-          .select('id, status, nilai, selesai, jadwal_ujian(nama, lihat_nilai)')
-          .eq('siswa_id', widget.profil.id)
-          .order('mulai', ascending: false)
-          .limit(20);
       final aktifList = (aktifRpc as List? ?? []).map((e) => {
             'id': e['id'],
             'nama': e['nama'],
@@ -83,7 +87,6 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
       setState(() {
         _aktif = List<Map<String, dynamic>>.from(aktifList);
         _segera = List<Map<String, dynamic>>.from(segera);
-        _riwayat = List<Map<String, dynamic>>.from(riwayat);
         _loading = false;
       });
     } catch (_) {
@@ -105,6 +108,19 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
         foregroundColor: AppColors.ink,
         elevation: 0,
         title: Text('Halo, ${widget.profil.nama}'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(20),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 16, bottom: 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${widget.profil.nisnNip}${_kelasNama != null ? ' · $_kelasNama' : ''}',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.sub),
+              ),
+            ),
+          ),
+        ),
         actions: [
           IconButton(
             tooltip: 'Profil Saya',
@@ -120,6 +136,40 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
             icon: const Icon(Icons.logout_outlined),
           ),
         ],
+      ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              DrawerHeader(
+                decoration: const BoxDecoration(color: AppColors.accent),
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: Text(
+                    widget.profil.nama,
+                    style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              ListTile(
+                selected: true,
+                selectedTileColor: AppColors.accent.withValues(alpha: 0.1),
+                leading: const Icon(Icons.assignment_outlined, color: AppColors.accent),
+                title: const Text('Jadwal Ujian', style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700)),
+                onTap: () => Navigator.of(context).pop(),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history_outlined),
+                title: const Text('Riwayat Ujian'),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => RiwayatUjianScreen(profil: widget.profil)));
+                },
+              ),
+            ],
+          ),
+        ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -177,9 +227,15 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
                     ),
                     const SizedBox(height: 16),
                   ],
-                  Text('Ujian Berlangsung', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Jadwal Ujian', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  if (_aktif.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Belum ada ujian yang bisa diikuti saat ini.', style: TextStyle(color: AppColors.sub))),
+                  if (_aktif.isEmpty)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(child: Text('Belum ada jadwal ujian hari ini.', style: TextStyle(color: AppColors.sub))),
+                      ),
+                    ),
                   ..._aktif.map((j) => Card(
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
@@ -197,23 +253,6 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
                           ),
                         ),
                       )),
-                  const SizedBox(height: 20),
-                  Text('Riwayat', style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  if (_riwayat.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('Belum ada riwayat ujian.', style: TextStyle(color: AppColors.sub))),
-                  ..._riwayat.map((s) {
-                    final jdw = s['jadwal_ujian'] as Map<String, dynamic>?;
-                    final bolehLihatNilai = jdw?['lihat_nilai'] != false;
-                    final nilaiTeks = !bolehLihatNilai ? 'Disembunyikan' : (s['nilai'] != null ? '${s['nilai']}' : '-');
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        title: Text('${jdw?['nama'] ?? '-'}'),
-                        subtitle: Text(s['status'] == 'selesai' ? 'Selesai' : s['status'] == 'didiskualifikasi' ? 'Didiskualifikasi' : 'Berlangsung'),
-                        trailing: Text(nilaiTeks, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ),
-                    );
-                  }),
                 ],
               ),
             ),
