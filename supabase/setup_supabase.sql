@@ -210,6 +210,16 @@ language sql stable security definer set search_path = public, extensions as $$
   select peran from profil where id = auth.uid();
 $$;
 
+-- Guru hanya boleh kelola bank soal/soal/jadwal/nilai miliknya sendiri (dibuat_oleh = dirinya);
+-- admin & superadmin tetap bebas akses semua. guru_pemilik_bank dipakai berulang di policy &
+-- fungsi di bawah supaya aturannya konsisten di satu tempat. Didefinisikan di awal (sebelum
+-- dipakai di bawah) karena setiap pernyataan SQL dijalankan berurutan dari atas ke bawah.
+create or replace function guru_pemilik_bank(p_bank_id uuid) returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select p_bank_id is not null and exists (select 1 from bank_soal b where b.id = p_bank_id and b.dibuat_oleh = auth.uid());
+$$;
+grant execute on function guru_pemilik_bank(uuid) to authenticated;
+
 create or replace function dasbor_staff()
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare p text := peran_saya(); r jsonb;
@@ -986,15 +996,6 @@ drop policy if exists kelas_write on kelas; create policy kelas_write on kelas f
 
 drop policy if exists mapel_select on mata_pelajaran; create policy mapel_select on mata_pelajaran for select using (true);
 drop policy if exists mapel_write on mata_pelajaran; create policy mapel_write on mata_pelajaran for all using (peran_saya() in ('admin','superadmin'));
-
--- Guru hanya boleh kelola bank soal/soal/jadwal/nilai miliknya sendiri (dibuat_oleh = dirinya);
--- admin & superadmin tetap bebas akses semua. guru_pemilik_bank dipakai berulang di policy &
--- fungsi di bawah supaya aturannya konsisten di satu tempat.
-create or replace function guru_pemilik_bank(p_bank_id uuid) returns boolean
-language sql stable security definer set search_path = public, extensions as $$
-  select p_bank_id is not null and exists (select 1 from bank_soal b where b.id = p_bank_id and b.dibuat_oleh = auth.uid());
-$$;
-grant execute on function guru_pemilik_bank(uuid) to authenticated;
 
 drop policy if exists bank_select on bank_soal; create policy bank_select on bank_soal for select using (
   peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and dibuat_oleh = auth.uid())
