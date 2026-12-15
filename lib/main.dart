@@ -10,6 +10,7 @@ import 'screens/staff/staff_home.dart';
 import 'screens/keamanan/perbaikan_screen.dart';
 import 'services/keamanan_service.dart';
 import 'services/global_sync_sweeper.dart';
+import 'services/sesi_tampilan.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,10 +38,54 @@ class CbtApp extends StatelessWidget {
         top: false,
         left: false,
         right: false,
-        child: child ?? const SizedBox.shrink(),
+        child: Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            // Watermark nama siswa, samar, di semua layar siswa — menyulitkan kalau layar
+            // di-screenshot/di-OCR AI pihak ketiga untuk cari jawaban. Tidak menghalangi
+            // ketukan (IgnorePointer) dan otomatis hilang kalau yang login bukan siswa.
+            ValueListenableBuilder<String?>(
+              valueListenable: SesiTampilan.namaSiswaAktif,
+              builder: (_, nama, __) => nama == null ? const SizedBox.shrink() : IgnorePointer(child: _WatermarkNama(teks: nama)),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+class _WatermarkNama extends StatelessWidget {
+  final String teks;
+  const _WatermarkNama({required this.teks});
+  @override
+  Widget build(BuildContext context) => Positioned.fill(child: CustomPaint(painter: _WatermarkPainter(teks)));
+}
+
+class _WatermarkPainter extends CustomPainter {
+  final String teks;
+  _WatermarkPainter(this.teks);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final style = TextStyle(color: Colors.black.withValues(alpha: 0.055), fontSize: 13, fontWeight: FontWeight.w600);
+    final tp = TextPainter(text: TextSpan(text: teks, style: style), textDirection: TextDirection.ltr)..layout();
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.rotate(-0.5); // ~-28 derajat
+    final stepX = tp.width + 48;
+    final stepY = tp.height + 64;
+    final span = size.width + size.height;
+    for (double y = -span; y < span; y += stepY) {
+      for (double x = -span; x < span; x += stepX) {
+        tp.paint(canvas, Offset(x, y));
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _WatermarkPainter oldDelegate) => oldDelegate.teks != teks;
 }
 
 class _Gerbang extends StatefulWidget {
@@ -70,7 +115,10 @@ class _GerbangState extends State<_Gerbang> {
       _profil = null;
     }
     if (_profil != null && _profil!.isSiswa) {
+      SesiTampilan.namaSiswaAktif.value = _profil!.nama;
       await KeamananService.aktifkanModeUjian();
+    } else {
+      SesiTampilan.namaSiswaAktif.value = null;
     }
     if (mounted) setState(() => _cek = false);
   }

@@ -527,10 +527,11 @@ end; $$;
 
 create or replace function nilai_esai(p_sesi_id uuid, p_soal_id uuid, p_skor numeric)
 returns void language plpgsql security definer set search_path = public, extensions as $$
-declare v_bobot numeric; v_tipe text;
+declare v_bobot numeric; v_tipe text; v_bank uuid;
 begin
   if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
-  select bobot, tipe into v_bobot, v_tipe from soal where id = p_soal_id;
+  select bobot, tipe, bank_id into v_bobot, v_tipe, v_bank from soal where id = p_soal_id;
+  if peran_saya() = 'guru' and not guru_pemilik_bank(v_bank) then raise exception 'Tidak diizinkan'; end if;
   if v_tipe is distinct from 'esai' then raise exception 'Soal ini bukan esai'; end if;
   if p_skor < 0 or p_skor > v_bobot then raise exception 'Skor harus antara 0 dan %', v_bobot; end if;
   insert into jawaban (sesi_id, soal_id, jawaban, skor, diperbarui)
@@ -542,13 +543,16 @@ end; $$;
 create or replace function ambil_esai_untuk_koreksi(p_jadwal_id uuid)
 returns table (sesi_id uuid, siswa_id uuid, nama_siswa text, soal_id uuid, nomor int, teks text, kunci text, jawaban text, bobot numeric, skor numeric)
 language plpgsql stable security definer set search_path = public, extensions as $$
+declare v_bank uuid;
 begin
   if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  select bank_id into v_bank from jadwal_ujian where id = p_jadwal_id;
+  if peran_saya() = 'guru' and not guru_pemilik_bank(v_bank) then raise exception 'Tidak diizinkan'; end if;
   return query
   select su.id, su.siswa_id, p.nama, s.id, s.nomor, s.teks, s.kunci, j.jawaban, s.bobot, j.skor
   from sesi_ujian su
   join profil p on p.id = su.siswa_id
-  join soal s on s.bank_id = (select bank_id from jadwal_ujian where id = p_jadwal_id) and s.tipe = 'esai'
+  join soal s on s.bank_id = v_bank and s.tipe = 'esai'
   left join jawaban j on j.sesi_id = su.id and j.soal_id = s.id
   where su.jadwal_id = p_jadwal_id
   order by p.nama, s.nomor;
@@ -617,7 +621,7 @@ language sql stable security definer set search_path = public, extensions as $$
   left join kelas k on k.id = p.kelas_id
   join jadwal_ujian j on j.id = pl.jadwal_id
   left join mata_pelajaran mp on mp.id = j.mapel_id
-  where peran_saya() in ('guru','admin','superadmin')
+  where (peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(j.bank_id)))
     and (p_mapel_id is null or j.mapel_id = p_mapel_id)
     and (p_jenis is null or pl.jenis = p_jenis)
     and (p_dari is null or pl.waktu::date >= p_dari)
@@ -628,8 +632,11 @@ $$;
 
 create or replace function buat_ujian_susulan(p_jadwal_id uuid, p_siswa_id uuid, p_mulai timestamptz, p_selesai timestamptz)
 returns void language plpgsql security definer set search_path = public, extensions as $$
+declare v_bank uuid;
 begin
   if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
+  select bank_id into v_bank from jadwal_ujian where id = p_jadwal_id;
+  if peran_saya() = 'guru' and not guru_pemilik_bank(v_bank) then raise exception 'Tidak diizinkan'; end if;
   insert into jadwal_susulan (jadwal_id, siswa_id, mulai, selesai, dibuat_oleh)
   values (p_jadwal_id, p_siswa_id, p_mulai, p_selesai, auth.uid())
   on conflict (jadwal_id, siswa_id) do update set mulai = excluded.mulai, selesai = excluded.selesai;
@@ -643,6 +650,7 @@ begin
   if peran_saya() not in ('guru','admin','superadmin') then raise exception 'Tidak diizinkan'; end if;
   select * into v_src from jadwal_ujian where id = p_jadwal_id;
   if v_src is null then raise exception 'Jadwal tidak ditemukan'; end if;
+  if peran_saya() = 'guru' and not guru_pemilik_bank(v_src.bank_id) then raise exception 'Tidak diizinkan'; end if;
   insert into jadwal_ujian (nama, mapel_id, bank_id, durasi_menit, mulai, selesai, kelas_id, acak_soal, batas_pelanggaran, tampil_siswa, lihat_nilai)
   values (v_src.nama || ' (salinan)', v_src.mapel_id, v_src.bank_id, v_src.durasi_menit, p_mulai, p_selesai, v_src.kelas_id, v_src.acak_soal, v_src.batas_pelanggaran, false, v_src.lihat_nilai)
   returning id into v_baru;
@@ -677,7 +685,9 @@ language sql stable security definer set search_path = public, extensions as $$
   from sesi_ujian s
   join profil p on p.id = s.siswa_id
   left join kelas k on k.id = p.kelas_id
-  where s.jadwal_id = p_jadwal_id and peran_saya() in ('guru','admin','superadmin')
+  join jadwal_ujian j on j.id = s.jadwal_id
+  where s.jadwal_id = p_jadwal_id
+    and (peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(j.bank_id)))
   order by p.nama;
 $$;
 
@@ -695,7 +705,8 @@ language sql stable security definer set search_path = public, extensions as $$
     )
   from soal s
   left join jawaban j on j.soal_id = s.id
-  where s.bank_id = p_bank_id and peran_saya() in ('guru','admin','superadmin')
+  where s.bank_id = p_bank_id
+    and (peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(p_bank_id)))
   group by s.id, s.nomor
   order by s.nomor;
 $$;
@@ -936,11 +947,32 @@ drop policy if exists kelas_write on kelas; create policy kelas_write on kelas f
 drop policy if exists mapel_select on mata_pelajaran; create policy mapel_select on mata_pelajaran for select using (true);
 drop policy if exists mapel_write on mata_pelajaran; create policy mapel_write on mata_pelajaran for all using (peran_saya() in ('admin','superadmin'));
 
-drop policy if exists bank_select on bank_soal; create policy bank_select on bank_soal for select using (peran_saya() in ('guru','admin','superadmin'));
-drop policy if exists bank_write on bank_soal; create policy bank_write on bank_soal for all using (peran_saya() in ('guru','admin','superadmin'));
+-- Guru hanya boleh kelola bank soal/soal/jadwal/nilai miliknya sendiri (dibuat_oleh = dirinya);
+-- admin & superadmin tetap bebas akses semua. guru_pemilik_bank dipakai berulang di policy &
+-- fungsi di bawah supaya aturannya konsisten di satu tempat.
+create or replace function guru_pemilik_bank(p_bank_id uuid) returns boolean
+language sql stable security definer set search_path = public, extensions as $$
+  select p_bank_id is not null and exists (select 1 from bank_soal b where b.id = p_bank_id and b.dibuat_oleh = auth.uid());
+$$;
+grant execute on function guru_pemilik_bank(uuid) to authenticated;
 
-drop policy if exists soal_select_staff on soal; create policy soal_select_staff on soal for select using (peran_saya() in ('guru','admin','superadmin'));
-drop policy if exists soal_write on soal; create policy soal_write on soal for all using (peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists bank_select on bank_soal; create policy bank_select on bank_soal for select using (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and dibuat_oleh = auth.uid())
+);
+drop policy if exists bank_write on bank_soal; create policy bank_write on bank_soal for all using (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and dibuat_oleh = auth.uid())
+) with check (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and dibuat_oleh = auth.uid())
+);
+
+drop policy if exists soal_select_staff on soal; create policy soal_select_staff on soal for select using (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+);
+drop policy if exists soal_write on soal; create policy soal_write on soal for all using (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+) with check (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+);
 
 -- bucket untuk gambar/diagram lampiran soal (publik untuk dibaca, hanya staff yang boleh unggah)
 insert into storage.buckets (id, name, public) values ('soal_gambar', 'soal_gambar', true) on conflict (id) do nothing;
@@ -949,23 +981,46 @@ drop policy if exists soal_gambar_unggah on storage.objects; create policy soal_
 drop policy if exists soal_gambar_ubah on storage.objects; create policy soal_gambar_ubah on storage.objects for update using (bucket_id = 'soal_gambar' and peran_saya() in ('guru','admin','superadmin'));
 drop policy if exists soal_gambar_hapus on storage.objects; create policy soal_gambar_hapus on storage.objects for delete using (bucket_id = 'soal_gambar' and peran_saya() in ('guru','admin','superadmin'));
 
-drop policy if exists jadwal_select on jadwal_ujian; create policy jadwal_select on jadwal_ujian for select using (true);
-drop policy if exists jadwal_write on jadwal_ujian; create policy jadwal_write on jadwal_ujian for all using (peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists jadwal_select on jadwal_ujian; create policy jadwal_select on jadwal_ujian for select using (
+  peran_saya() in ('siswa','admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+);
+drop policy if exists jadwal_write on jadwal_ujian; create policy jadwal_write on jadwal_ujian for all using (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+) with check (
+  peran_saya() in ('admin','superadmin') or (peran_saya() = 'guru' and guru_pemilik_bank(bank_id))
+);
 
 drop policy if exists jadwal_kelas_select on jadwal_kelas; create policy jadwal_kelas_select on jadwal_kelas for select using (true);
-drop policy if exists jadwal_kelas_write on jadwal_kelas; create policy jadwal_kelas_write on jadwal_kelas for all using (peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists jadwal_kelas_write on jadwal_kelas; create policy jadwal_kelas_write on jadwal_kelas for all using (
+  peran_saya() in ('admin','superadmin')
+  or (peran_saya() = 'guru' and exists (select 1 from jadwal_ujian j where j.id = jadwal_kelas.jadwal_id and guru_pemilik_bank(j.bank_id)))
+);
 
 drop policy if exists sesi_select on sesi_ujian; create policy sesi_select on sesi_ujian for select using (
-  siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')
+  siswa_id = auth.uid()
+  or peran_saya() in ('admin','superadmin')
+  or (peran_saya() = 'guru' and exists (select 1 from jadwal_ujian j where j.id = sesi_ujian.jadwal_id and guru_pemilik_bank(j.bank_id)))
 );
-drop policy if exists sesi_staff_write on sesi_ujian; create policy sesi_staff_write on sesi_ujian for update using (peran_saya() in ('guru','admin','superadmin'));
+drop policy if exists sesi_staff_write on sesi_ujian; create policy sesi_staff_write on sesi_ujian for update using (
+  peran_saya() in ('admin','superadmin')
+  or (peran_saya() = 'guru' and exists (select 1 from jadwal_ujian j where j.id = sesi_ujian.jadwal_id and guru_pemilik_bank(j.bank_id)))
+);
 
 drop policy if exists jawaban_select on jawaban; create policy jawaban_select on jawaban for select using (
-  exists (select 1 from sesi_ujian s where s.id = sesi_id and (s.siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')))
+  exists (
+    select 1 from sesi_ujian s join jadwal_ujian j on j.id = s.jadwal_id
+    where s.id = sesi_id and (
+      s.siswa_id = auth.uid()
+      or peran_saya() in ('admin','superadmin')
+      or (peran_saya() = 'guru' and guru_pemilik_bank(j.bank_id))
+    )
+  )
 );
 
 drop policy if exists pelanggaran_select on pelanggaran; create policy pelanggaran_select on pelanggaran for select using (
-  siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')
+  siswa_id = auth.uid()
+  or peran_saya() in ('admin','superadmin')
+  or (peran_saya() = 'guru' and exists (select 1 from jadwal_ujian j where j.id = pelanggaran.jadwal_id and guru_pemilik_bank(j.bank_id)))
 );
 
 drop policy if exists token_select on token_ujian; create policy token_select on token_ujian for select using (peran_saya() in ('guru','admin','superadmin'));
@@ -977,7 +1032,9 @@ drop policy if exists siak_select on siak_pengaturan; create policy siak_select 
 drop policy if exists siak_write on siak_pengaturan; create policy siak_write on siak_pengaturan for update using (peran_saya() in ('admin','superadmin'));
 
 drop policy if exists susulan_select on jadwal_susulan; create policy susulan_select on jadwal_susulan for select using (
-  siswa_id = auth.uid() or peran_saya() in ('guru','admin','superadmin')
+  siswa_id = auth.uid()
+  or peran_saya() in ('admin','superadmin')
+  or (peran_saya() = 'guru' and exists (select 1 from jadwal_ujian j where j.id = jadwal_susulan.jadwal_id and guru_pemilik_bank(j.bank_id)))
 );
 
 drop policy if exists pengaturan_select on pengaturan_sekolah; create policy pengaturan_select on pengaturan_sekolah for select using (true);

@@ -280,10 +280,17 @@ class MainActivity : FlutterActivity() {
     // nada alarm bawaan HP (bisa lemah/beda-beda) atau mesin text-to-speech HP (ada HP
     // yang tidak punya/tidak aktif TTS-nya) — berkas suaranya sudah ikut dibundel di APK.
     private fun putarSuara(namaRaw: String, simpanKe: (MediaPlayer?) -> Unit) {
+        // Paksa volume STREAM_ALARM ke maksimum dulu. Dipisah try/catch sendiri: kalau DND
+        // (Do Not Disturb) aktif, panggilan ini bisa lempar SecurityException di sebagian HP
+        // (butuh izin "Notification Policy Access" yang sengaja TIDAK kita minta). Sebelumnya
+        // satu try/catch besar membungkus semuanya, jadi kalau baris ini gagal, MediaPlayer-nya
+        // tidak pernah sempat dibuat sama sekali -> suara jadi tidak bunyi sama sekali.
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val maks = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             am.setStreamVolume(AudioManager.STREAM_ALARM, maks, 0)
+        } catch (_: Exception) {}
+        try {
             val resId = resources.getIdentifier(namaRaw, "raw", packageName)
             if (resId == 0) return
             val mp = MediaPlayer()

@@ -23,7 +23,7 @@ cp -r .github "$OUT/$D1/.github"
 cp -r native_android "$OUT/$D1/native_android"
 
 echo "==> Mengganti nama aplikasi ke 'CBT Sekolah'..."
-sed -i "s/defaultValue: 'CBTSmansa Demo'/defaultValue: 'CBT Sekolah'/" "$OUT/$D1/lib/config.dart"
+sed -i "s/static const appName = 'CBTSmansa Demo'/static const appName = 'CBT Sekolah'/" "$OUT/$D1/lib/config.dart"
 sed -i "s/MASUKKAN_SUPABASE_URL_ANDA/MASUKKAN_SUPABASE_URL_ANDA_DI_SINI/" "$OUT/$D1/lib/config.dart"
 sed -i "s/MASUKKAN_SUPABASE_ANON_KEY_ANDA/MASUKKAN_SUPABASE_ANON_KEY_ANDA_DI_SINI/" "$OUT/$D1/lib/config.dart"
 

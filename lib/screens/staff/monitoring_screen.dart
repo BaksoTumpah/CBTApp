@@ -112,7 +112,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> {
     );
     if (ok != true) return;
     try {
-      await Supa.client.from('sesi_ujian').update({'status': 'didiskualifikasi', 'selesai': DateTime.now().toIso8601String()}).eq('id', sesiId);
+      await Supa.client.from('sesi_ujian').update({'status': 'didiskualifikasi', 'selesai': DateTime.now().toUtc().toIso8601String()}).eq('id', sesiId);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Siswa didiskualifikasi.')));
       _muatPeserta();
     } catch (e) {

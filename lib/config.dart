@@ -11,10 +11,14 @@ class Cfg {
     defaultValue: 'MASUKKAN_SUPABASE_ANON_KEY_ANDA',
   );
 
-  static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'CBTSmansa Demo');
-
-  // Nama sekolah yang tampil di layar login, terpisah dari nama aplikasi di atas.
-  static const namaSekolah = String.fromEnvironment('NAMA_SEKOLAH', defaultValue: 'SMA Negeri 1 Negara');
+  // ================================================================
+  // GANTI NAMA APLIKASI & NAMA SEKOLAH DI SINI SAJA — cukup ubah 2 baris di
+  // bawah ini, lalu build ulang (lewat GitHub Actions / jalankan lagi workflow).
+  // Tidak perlu edit file lain (workflow, dll) — dua nilai ini otomatis terpakai
+  // di layar login dan judul aplikasi.
+  static const appName = 'CBTSmansa Demo';
+  static const namaSekolah = 'SMA Negeri 1 Negara';
+  // ================================================================
 
   static const authEmailDomain = 'cbtsmansa.local';
 

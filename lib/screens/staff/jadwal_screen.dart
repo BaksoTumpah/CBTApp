@@ -70,6 +70,35 @@ class _JadwalScreenState extends State<JadwalScreen> {
     }
   }
 
+  Future<void> _hapusJadwal(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Jadwal Ujian?'),
+        content: Text(
+          'Jadwal "${r['nama']}" akan dihapus permanen, beserta semua sesi ujian, jawaban, nilai, dan '
+          'catatan pelanggaran siswa yang terkait jadwal ini. Tindakan ini tidak bisa dibatalkan. '
+          'Yakin mau hapus?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Hapus Permanen', style: TextStyle(color: AppColors.bad)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await Supa.client.from('jadwal_ujian').delete().eq('id', r['id'] as String);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal dihapus.')));
+      _muat();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menghapus: $e')));
+    }
+  }
+
   Future<void> _tambahJadwal() async {
     final bankRes = await Supa.client.from('bank_soal').select('id, judul, mapel_id').order('created_at', ascending: false);
     final bankList = List<Map<String, dynamic>>.from(bankRes);
@@ -215,8 +244,8 @@ class _JadwalScreenState extends State<JadwalScreen> {
             'lihat_nilai': lihatNilai,
             'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
             'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
-            'mulai': mulai.add(geser).toIso8601String(),
-            'selesai': selesai.add(geser).toIso8601String(),
+            'mulai': mulai.add(geser).toUtc().toIso8601String(),
+            'selesai': selesai.add(geser).toUtc().toIso8601String(),
           }).select('id').single();
           await Supa.client.from('jadwal_kelas').insert({'jadwal_id': inserted['id'], 'kelas_id': kid});
           i++;
@@ -232,8 +261,8 @@ class _JadwalScreenState extends State<JadwalScreen> {
           'lihat_nilai': lihatNilai,
           'durasi_menit': int.tryParse(durasi.text.trim()) ?? 90,
           'batas_pelanggaran': int.tryParse(batasPelanggaran.text.trim()) ?? 3,
-          'mulai': mulai.toIso8601String(),
-          'selesai': selesai.toIso8601String(),
+          'mulai': mulai.toUtc().toIso8601String(),
+          'selesai': selesai.toUtc().toIso8601String(),
         }).select('id').single();
         if (kelasTerpilih.isNotEmpty) {
           await Supa.client.from('jadwal_kelas').insert([
@@ -310,8 +339,8 @@ class _JadwalScreenState extends State<JadwalScreen> {
     await Supa.client.rpc('buat_ujian_susulan', params: {
       'p_jadwal_id': jadwalId,
       'p_siswa_id': siswaId,
-      'p_mulai': mulai.toIso8601String(),
-      'p_selesai': selesai.toIso8601String(),
+      'p_mulai': mulai.toUtc().toIso8601String(),
+      'p_selesai': selesai.toUtc().toIso8601String(),
     });
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ujian susulan dibuat')));
   }
@@ -369,8 +398,8 @@ class _JadwalScreenState extends State<JadwalScreen> {
     try {
       await Supa.client.rpc('duplikat_jadwal_ujian', params: {
         'p_jadwal_id': r['id'],
-        'p_mulai': mulai.toIso8601String(),
-        'p_selesai': selesai.toIso8601String(),
+        'p_mulai': mulai.toUtc().toIso8601String(),
+        'p_selesai': selesai.toUtc().toIso8601String(),
       });
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Jadwal berhasil diduplikat sebagai draf.')));
       _muat();
@@ -445,6 +474,11 @@ class _JadwalScreenState extends State<JadwalScreen> {
                                     OutlinedButton(onPressed: () => _togglePublikasi(r), child: Text(terbit ? 'Jadikan Draf' : 'Terbitkan')),
                                     OutlinedButton(onPressed: () => _buatSusulan(r['id'] as String), child: const Text('Ujian Susulan')),
                                     OutlinedButton(onPressed: () => _duplikatJadwal(r), child: const Text('Duplikat')),
+                                    OutlinedButton(
+                                      onPressed: () => _hapusJadwal(r),
+                                      style: OutlinedButton.styleFrom(foregroundColor: AppColors.bad, side: const BorderSide(color: AppColors.bad)),
+                                      child: const Text('Hapus'),
+                                    ),
                                   ]),
                                 ]),
                               ),

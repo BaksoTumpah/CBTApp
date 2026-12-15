@@ -95,21 +95,18 @@ GitHub tidak lagi menerima password akun biasa untuk upload lewat Command Prompt
 
 ## Langkah 3B — Ganti Nama Aplikasi / Nama Sekolah (Opsional)
 
-Nama aplikasi (judul aplikasi) dan nama sekolah (tampil besar di layar login) adalah dua hal berbeda, diambil otomatis dari dua baris kode terpisah, bukan diisi lewat menu di dalam aplikasi.
+Nama aplikasi (judul aplikasi) dan nama sekolah (tampil besar di layar login) adalah dua hal berbeda. Sekarang **cukup diganti di satu tempat saja**, tidak perlu buka berkas lain lagi.
 
 1. Di halaman repository Anda di GitHub, buka folder `lib`, klik berkas `config.dart`.
 2. Klik ikon pensil (Edit) di pojok kanan atas tampilan berkas.
 3. Cari baris:
    ```
-   static const appName = String.fromEnvironment('APP_NAME', defaultValue: 'CBTSmansa Demo');
-
-   // Nama sekolah yang tampil di layar login, terpisah dari nama aplikasi di atas.
-   static const namaSekolah = String.fromEnvironment('NAMA_SEKOLAH', defaultValue: 'SMA Negeri 1 Negara');
+   static const appName = 'CBTSmansa Demo';
+   static const namaSekolah = 'SMA Negeri 1 Negara';
    ```
 4. Ganti tulisan `CBTSmansa Demo` dengan nama aplikasi yang Anda mau (contoh: `Ujian Online SMAN 1`), dan ganti tulisan `SMA Negeri 1 Negara` dengan nama sekolah Anda yang sebenarnya.
-5. Buka juga folder `.github/workflows`, klik berkas `build_release.yml`, klik ikon pensil. Di dalamnya ada beberapa baris `--dart-define=APP_NAME="CBTSmansa Demo"` dan `--dart-define=NAMA_SEKOLAH="SMA Negeri 1 Negara"` — ganti semua jadi nama yang sama dengan langkah 4 (baris ini dipakai saat build dan harus sama dengan di `config.dart`).
-6. Scroll ke bawah, klik **Commit changes** di tiap berkas yang diubah.
-7. Build aplikasi berikutnya (Langkah 6) akan otomatis memakai nama baru ini di layar login dan judul aplikasi.
+5. Scroll ke bawah, klik **Commit changes**.
+6. Build aplikasi berikutnya (Langkah 6) akan otomatis memakai nama baru ini di layar login dan judul aplikasi — tidak perlu edit `build_release.yml` lagi.
 
 ## Langkah 4 — Pasang 2 Secret dari Supabase
 

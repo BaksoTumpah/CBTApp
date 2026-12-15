@@ -54,8 +54,8 @@ class _SiswaHomeScreenState extends State<SiswaHomeScreen> {
     setState(() => _loading = true);
     try {
       final sekarang = DateTime.now();
-      final now = sekarang.toIso8601String();
-      final nanti = sekarang.add(const Duration(hours: 2)).toIso8601String();
+      final now = sekarang.toUtc().toIso8601String();
+      final nanti = sekarang.add(const Duration(hours: 2)).toUtc().toIso8601String();
       final kelasId = widget.profil.kelas;
       final filterKelas = kelasId != null ? 'kelas_id.is.null,kelas_id.eq.$kelasId' : 'kelas_id.is.null';
       final aktifRpc = await Supa.client.rpc('jadwal_aktif_siswa');

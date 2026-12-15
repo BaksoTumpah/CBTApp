@@ -5,6 +5,7 @@ import '../theme.dart';
 import '../services/auth_service.dart';
 import '../services/keamanan_service.dart';
 import '../services/antrian.dart';
+import '../services/sesi_tampilan.dart';
 import '../models.dart';
 import '../widgets/about_dialog.dart';
 import 'siswa_home_screen.dart';
@@ -51,6 +52,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _rute(Profil p) async {
     if (p.isSiswa) {
+      SesiTampilan.namaSiswaAktif.value = p.nama;
       await KeamananService.aktifkanModeUjian();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(
