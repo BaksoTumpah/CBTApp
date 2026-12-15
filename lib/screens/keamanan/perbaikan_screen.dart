@@ -98,6 +98,20 @@ class _PerbaikanKeamananScreenState extends State<PerbaikanKeamananScreen> {
                                 ),
                               ),
                             ),
+                          if (!_hasil.dndDiizinkan)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.notifications_off_outlined, color: AppColors.warn),
+                                title: const Text(
+                                  'Izinkan akses supaya aplikasi bisa otomatis menyalakan mode senyap '
+                                  '(notifikasi lain diblokir, suara peringatan ujian tetap bunyi) selama ujian.',
+                                ),
+                                trailing: OutlinedButton(
+                                  onPressed: KeamananService.mintaIzinNotifikasiSenyap,
+                                  child: const Text('Izinkan'),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),

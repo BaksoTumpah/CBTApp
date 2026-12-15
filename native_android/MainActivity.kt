@@ -176,15 +176,14 @@ class MainActivity : FlutterActivity() {
         super.onBackPressed()
     }
 
-    // CATATAN PENTING: aplikasi ini TIDAK PERNAH mengubah status DND/Jangan Ganggu milik
-    // sistem (tidak lagi memanggil setInterruptionFilter). Sebelumnya mode ujian memaksa
-    // seluruh HP masuk INTERRUPTION_FILTER_NONE ("Senyap Total") — itu justru mengunci
-    // volume media/sistem di banyak HP (Samsung/MIUI dkk mengunci slider volume saat Senyap
-    // Total aktif), jadi kalau siswa sendiri sudah mengaktifkan DND manual sebelum ujian,
-    // suara peringatan malah ikut tidak bisa dibunyikan senyaring mungkin. Sekarang DND milik
-    // siswa (apa pun pengaturannya) dibiarkan apa adanya; suara peringatan tetap dipaksa keras
-    // lewat STREAM_ALARM di putarSuara(), yang di Android memang dirancang untuk tetap bisa
-    // terdengar walau HP dalam mode senyap/DND (persis seperti alarm jam biasa).
+    // CATATAN: DND selama ujian dipaksa ke INTERRUPTION_FILTER_ALARMS ("Hanya Alarm") BUKAN
+    // INTERRUPTION_FILTER_NONE ("Senyap Total"). Filter "Hanya Alarm" cuma memblokir
+    // notifikasi/panggilan biasa, tapi tetap meloloskan suara kategori alarm (persis suara
+    // peringatan ujian ini, yang dipaksa lewat STREAM_ALARM di putarSuara()) DAN tidak
+    // mengunci slider volume media seperti yang terjadi kalau pakai Senyap Total. Ini butuh
+    // izin "Notification Policy Access" dari siswa (diminta di awal, di layar pengecekan
+    // sesudah login) — kalau belum diizinkan, DND dilewati saja (tidak dipaksa aktif), tapi
+    // suara peringatan tetap dipaksa lewat STREAM_ALARM seperti biasa.
     private fun aktifkanModeUjian() {
         modeUjianAktif = true
         keluarDiizinkan = false
@@ -192,6 +191,12 @@ class MainActivity : FlutterActivity() {
         try { startLockTask() } catch (_: Exception) {}
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         sembunyikanBarSistem()
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun nonaktifkanModeUjian() {
@@ -204,6 +209,16 @@ class MainActivity : FlutterActivity() {
         try { stopLockTask() } catch (_: Exception) {}
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         tampilkanBarSistem()
+        pulihkanDnd()
+    }
+
+    private fun pulihkanDnd() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            }
+        } catch (_: Exception) {}
     }
 
     // Tombol darurat dari dalam aplikasi untuk keluar ujian + lepas sematan layar, dipakai
@@ -216,6 +231,7 @@ class MainActivity : FlutterActivity() {
         bunyikanSirine()
         try { stopLockTask() } catch (_: Exception) {}
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        pulihkanDnd()
         tampilkanBarSistem()
         android.os.Handler(mainLooper).postDelayed({
             try { finishAndRemoveTask() } catch (_: Exception) {}
@@ -394,11 +410,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // Catatan: DND SENGAJA tidak lagi jadi syarat di sini. Suara peringatan tetap keras lewat
-    // STREAM_ALARM (lihat putarSuara()) walau DND aktif, jadi tidak masuk akal mewajibkan
-    // siswa mematikan DND miliknya sendiri dulu sebelum ujian.
+    // Catatan: siswa TIDAK diminta mematikan DND miliknya sendiri (filter "Hanya Alarm" yang
+    // dipakai saat ujian tidak menghalangi suara peringatan). Yang jadi syarat di sini justru
+    // IZIN "Notification Policy Access" itu sendiri — supaya aplikasi BISA menyalakan filter
+    // "Hanya Alarm" itu otomatis pas ujian dimulai (lihat aktifkanModeUjian()), tanpa siswa
+    // perlu mengutak-atik DND secara manual sama sekali.
     private fun periksaKeamanan(): Map<String, Any> {
         val kecerahan = cekKecerahanLayar()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return mapOf(
             "root" to periksaRoot(),
             "customRom" to periksaCustomRom(),
@@ -406,7 +425,8 @@ class MainActivity : FlutterActivity() {
             "aplikasiMod" to daftarPaketTerpasangDari(daftarPaketMod),
             "aplikasiOverlay" to periksaOverlay(),
             "layananAksesibilitas" to periksaAksesibilitas(),
-            "kecerahanRendah" to (kecerahan in 0 until AMBANG_KECERAHAN)
+            "kecerahanRendah" to (kecerahan in 0 until AMBANG_KECERAHAN),
+            "dndDiizinkan" to nm.isNotificationPolicyAccessGranted
         )
     }
 
