@@ -78,15 +78,42 @@ class _KonfirmasiUjianScreenState extends State<KonfirmasiUjianScreen> {
     }
   }
 
+  bool _sedangKembali = false;
+
+  // Tombol back manual: antisipasi kalau siswa salah klik jadwal ujian. Back sistem
+  // (tombol/gestur HP) sengaja tetap diblokir selama di halaman ini (lock task sudah aktif),
+  // jadi ini satu-satunya jalan keluar yang disengaja, bukan celah keamanan — lepas sematan
+  // dulu baru kembali ke daftar jadwal.
+  Future<void> _kembali() async {
+    if (_sedangKembali) return;
+    setState(() => _sedangKembali = true);
+    await KeamananService.nonaktifkanModeUjian();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Konfirmasi Ujian')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _err != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))
-              : _isi(),
+    // canPop: false + onPopInvokedWithResult: jaga-jaga supaya pop (termasuk gestur back
+    // prediktif Android 13+) tidak pernah lolos tanpa lewat _kembali() dulu (lepas sematan).
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _kembali();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Konfirmasi Ujian'),
+          leading: _sedangKembali
+              ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+              : IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Kembali ke Jadwal Ujian', onPressed: _kembali),
+        ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _err != null
+                ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_err!, textAlign: TextAlign.center)))
+                : _isi(),
+      ),
     );
   }
 

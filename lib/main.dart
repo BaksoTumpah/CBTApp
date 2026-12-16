@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'config.dart';
 import 'theme.dart';
@@ -68,31 +67,31 @@ class _WatermarkPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Catatan: sebelumnya jarak antar nama (stepX/stepY) dihitung dari ukuran teks TANPA
-    // rotasi, padahal teksnya digambar miring (-0.5 rad). Hasilnya rapat berlebihan: nama
-    // di baris/kolom sebelah saling tumpang tindih lalu "nge-blur" jadi kabut abu rata satu
-    // layar penuh — bukan pola watermark nama yang masih bisa dibaca. Sekarang jarak dihitung
-    // dari lebar/tinggi kotak teks SETELAH diputar, ditambah jarak kosong yang cukup lebar,
-    // supaya tiap nama berdiri sendiri-sendiri dan jelas berpola, bukan menyatu jadi kabut.
+    // Catatan: sebelumnya jarak antar nama dihitung dari rumus (lebar teks + jarak tetap),
+    // yang untuk nama panjang/pendek tertentu bisa jadi terlalu rapat, saling tumpang tindih,
+    // lalu "nge-blur" jadi kabut abu rata satu layar — bukan pola nama yang masih kebaca.
+    // Sekarang jumlah barisnya DIBATASI TETAP (grid 3 kolom x 6 baris = 18 nama total,
+    // berapa pun panjang nama & berapa pun ukuran layar), jadi dijamin selalu renggang.
     const sudut = -0.5;
-    final style = TextStyle(color: Colors.black.withValues(alpha: 0.09), fontSize: 13, fontWeight: FontWeight.w600);
-    final tp = TextPainter(text: TextSpan(text: teks, style: style), textDirection: TextDirection.ltr)..layout();
-    final cosA = cos(sudut).abs();
-    final sinA = sin(sudut).abs();
-    final lebarMiring = tp.width * cosA + tp.height * sinA;
-    final tinggiMiring = tp.width * sinA + tp.height * cosA;
-    final stepX = lebarMiring + 110;
-    final stepY = tinggiMiring + 140;
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.rotate(sudut);
-    final span = size.width + size.height;
-    for (double y = -span; y < span; y += stepY) {
-      for (double x = -span; x < span; x += stepX) {
-        tp.paint(canvas, Offset(x, y));
+    const kolom = 3;
+    const baris = 6;
+    final style = TextStyle(color: Colors.black.withValues(alpha: 0.11), fontSize: 13, fontWeight: FontWeight.w600);
+    final tp = TextPainter(text: TextSpan(text: teks, style: style), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+    final lebarSel = size.width / kolom;
+    final tinggiSel = size.height / baris;
+    for (var b = 0; b < baris; b++) {
+      for (var k = 0; k < kolom; k++) {
+        // Selang-seling kolom tiap baris ganjil, supaya polanya tidak berbaris lurus kaku.
+        final geser = (b.isOdd) ? lebarSel / 2 : 0.0;
+        final x = k * lebarSel + lebarSel / 2 + geser;
+        final y = b * tinggiSel + tinggiSel / 2;
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.rotate(sudut);
+        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        canvas.restore();
       }
     }
-    canvas.restore();
   }
 
   @override
