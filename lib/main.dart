@@ -73,9 +73,12 @@ class _WatermarkPainter extends CustomPainter {
     // Sekarang jumlah barisnya DIBATASI TETAP (grid 3 kolom x 6 baris = 18 nama total,
     // berapa pun panjang nama & berapa pun ukuran layar), jadi dijamin selalu renggang.
     const sudut = -0.5;
-    const kolom = 3;
-    const baris = 6;
-    final style = TextStyle(color: Colors.black.withValues(alpha: 0.11), fontSize: 13, fontWeight: FontWeight.w600);
+    // Dibuat padat (banyak pengulangan) seperti watermark TikTok — jumlah baris/kolom
+    // TETAP (bukan dari rumus jarak dinamis yang gampang salah hitung), jadi tetap
+    // dijamin terkendali & tidak bisa "nge-blur" jadi kabut biar sepadat apa pun.
+    const kolom = 4;
+    const baris = 10;
+    final style = TextStyle(color: Colors.black.withValues(alpha: 0.12), fontSize: 12, fontWeight: FontWeight.w600);
     final tp = TextPainter(text: TextSpan(text: teks, style: style), textDirection: TextDirection.ltr, maxLines: 1)..layout();
     final lebarSel = size.width / kolom;
     final tinggiSel = size.height / baris;

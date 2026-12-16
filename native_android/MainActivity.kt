@@ -154,6 +154,15 @@ class MainActivity : FlutterActivity() {
         if (modeUjianAktif) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             sembunyikanBarSistem()
+        } else {
+            // Jaring pengaman: kalau sesi ujian sebelumnya gagal dibersihkan dengan benar
+            // (mis. aplikasi di-kill paksa / proses mati saat ujian aktif), FLAG_SECURE dan
+            // DND bisa nyangkut aktif terus padahal modeUjianAktif sudah false. Ini yang
+            // bikin layar lain (login, jadwal, dll) ikut kena blur FLAG_SECURE di sebagian HP
+            // (mis. MIUI) dan DND ikut nyangkut aktif. Setiap kali layar ini balik ke depan
+            // dalam keadaan BUKAN mode ujian, pastikan dua-duanya benar-benar bersih.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            pulihkanDnd()
         }
     }
 

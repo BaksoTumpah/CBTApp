@@ -10,8 +10,6 @@ class HasilPemeriksaanKeamanan {
   final List<String> aplikasiOverlay;
   final List<String> layananAksesibilitas;
   final bool tandaTanganValid;
-  final bool kecerahanRendah;
-  final bool dndDiizinkan;
 
   HasilPemeriksaanKeamanan({
     required this.root,
@@ -21,10 +19,14 @@ class HasilPemeriksaanKeamanan {
     required this.aplikasiOverlay,
     required this.layananAksesibilitas,
     this.tandaTanganValid = true,
-    this.kecerahanRendah = false,
-    this.dndDiizinkan = false,
   });
 
+  // Catatan: kecerahan layar & DND SENGAJA tidak lagi masuk ke sini (bukan dideteksi &
+  // diblokir otomatis oleh aplikasi). Pembacaan kecerahan via Settings.System.SCREEN_BRIGHTNESS
+  // tidak akurat di sebagian HP (terutama saat Kecerahan Otomatis aktif), dan memaksa izin DND
+  // berarti aplikasi minta akses khusus — dua-duanya tidak diinginkan. Sebagai gantinya,
+  // keduanya jadi daftar centang manual yang diisi jujur oleh siswa sendiri (lihat
+  // perbaikan_screen.dart), berlaku sama di Android & iOS tanpa butuh API native apa pun.
   bool get adaMasalah =>
       root ||
       customRom ||
@@ -32,9 +34,7 @@ class HasilPemeriksaanKeamanan {
       aplikasiMod.isNotEmpty ||
       aplikasiOverlay.isNotEmpty ||
       layananAksesibilitas.isNotEmpty ||
-      !tandaTanganValid ||
-      kecerahanRendah ||
-      !dndDiizinkan;
+      !tandaTanganValid;
 
   List<String> get daftarJenisMasalah {
     final hasil = <String>[];
@@ -45,8 +45,6 @@ class HasilPemeriksaanKeamanan {
     if (aplikasiMod.isNotEmpty) hasil.add('Aplikasi mod/auto-click/root manager');
     if (aplikasiOverlay.isNotEmpty) hasil.add('Aplikasi dengan izin overlay/mengambang');
     if (layananAksesibilitas.isNotEmpty) hasil.add('Layanan aksesibilitas pihak ketiga aktif');
-    if (kecerahanRendah) hasil.add('Kecerahan layar terlalu rendah (minimal 50%)');
-    if (!dndDiizinkan) hasil.add('Izin mode senyap otomatis saat ujian belum diberikan');
     return hasil;
   }
 
@@ -60,8 +58,6 @@ class HasilPemeriksaanKeamanan {
         aplikasiOverlay: const [],
         layananAksesibilitas: const [],
         tandaTanganValid: true,
-        kecerahanRendah: false,
-        dndDiizinkan: false,
       );
 
   factory HasilPemeriksaanKeamanan.fromMap(Map data, {bool tandaTanganValid = true}) {
@@ -74,8 +70,6 @@ class HasilPemeriksaanKeamanan {
       aplikasiOverlay: daftar(data['aplikasiOverlay']),
       layananAksesibilitas: daftar(data['layananAksesibilitas']),
       tandaTanganValid: tandaTanganValid,
-      kecerahanRendah: data['kecerahanRendah'] == true,
-      dndDiizinkan: data['dndDiizinkan'] == true,
     );
   }
 }
